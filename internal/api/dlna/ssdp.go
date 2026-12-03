@@ -2,6 +2,7 @@ package dlna
 
 import (
 	"context"
+	"directfin/internal/buildinfo"
 	"fmt"
 	"net"
 	"strings"
@@ -46,7 +47,7 @@ func (a *Adapter) responses(data string) []string {
 		if st != id {
 			usn += "::" + st
 		}
-		out = append(out, fmt.Sprintf("HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=120\r\nDATE: %s\r\nEXT:\r\nLOCATION: %s\r\nSERVER: Linux UPnP/1.0 Directfin/1.0.0-rc.1\r\nST: %s\r\nUSN: %s\r\n\r\n", time.Now().UTC().Format("Mon, 02 Jan 2006 15:04:05 GMT"), a.location(), st, usn))
+		out = append(out, fmt.Sprintf("HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=120\r\nDATE: %s\r\nEXT:\r\nLOCATION: %s\r\nSERVER: Linux UPnP/1.0 Directfin/%s\r\nST: %s\r\nUSN: %s\r\n\r\n", time.Now().UTC().Format("Mon, 02 Jan 2006 15:04:05 GMT"), a.location(), buildinfo.Version, st, usn))
 	}
 	return out
 }

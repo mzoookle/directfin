@@ -29,10 +29,10 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v6.0.3
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: '1.27.x'
           check-latest: true
@@ -47,7 +47,7 @@ jobs:
             name="directfin-$VERSION-linux-$arch"
             dir="dist/$name"
             mkdir -p "$dir"
-            GOOS=linux GOARCH="$arch" CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o "$dir/directfin" ./cmd/directfin
+            GOOS=linux GOARCH="$arch" CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X directfin/internal/buildinfo.Version=$VERSION" -o "$dir/directfin" ./cmd/directfin
             cp LICENSE "$dir/LICENSE"
             cp "$(go env GOROOT)/LICENSE" "$dir/Go-LICENSE"
             printf 'Corresponding source: %s/%s/tree/%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_SHA" > "$dir/SOURCE.txt"

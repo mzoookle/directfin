@@ -5,6 +5,7 @@ import (
 	"crypto/md5" // required by the Subsonic protocol, not used for password storage
 	"crypto/subtle"
 	"directfin/internal/auth"
+	"directfin/internal/buildinfo"
 	"directfin/internal/library"
 	"directfin/internal/streaming"
 	"encoding/hex"
@@ -75,7 +76,7 @@ func xmlNode(enc *xml.Encoder, name string, m M, root bool) error {
 func respond(w http.ResponseWriter, q url.Values, body M) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	m := M{"status": "ok", "version": "1.16.1", "type": "directfin", "serverVersion": "1.0.0-rc.1"}
+	m := M{"status": "ok", "version": "1.16.1", "type": "directfin", "serverVersion": buildinfo.Version}
 	for k, v := range body {
 		m[k] = v
 	}

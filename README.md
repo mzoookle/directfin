@@ -101,4 +101,4 @@ Use a private network or HTTPS. Metrics include library counts by type, complete
 
 Directfin is licensed under the [GNU Affero General Public License v3.0 only](LICENSE) (`AGPL-3.0-only`). Commercial use is permitted. Modified versions offered as network services must offer their corresponding source to users as required by Section 13. Independent API clients do not automatically become AGPL-covered. See [source availability](docs/source-availability.md), [branding guidelines](docs/branding.md), and [contributing](CONTRIBUTING.md).
 
-AI Use for branding and documentation
+> [!NOTE] AI Use for some development, branding, and documentation

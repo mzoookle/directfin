@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.0-rc.2 — Release hardening
+
+- Pin existing external GitHub Actions to upstream commit SHAs, retaining SHA-256 checkout support.
+- Set release version from the tag for standalone and container builds; add `--version`.
+- Add issue templates. No media feature changes.
+
 ## v1.0.0-rc.1 — Licensing and release preparation
 
 - Adopt GNU AGPL v3 only, include the full license, contribution guidance and source-availability documentation.

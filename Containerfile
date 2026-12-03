@@ -1,9 +1,10 @@
-FROM docker.io/library/golang:1.27-alpine AS build
+FROM docker.io/library/golang:1.27-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS build
+ARG VERSION=dev
 WORKDIR /src
 COPY go.mod ./
 COPY cmd ./cmd
 COPY internal ./internal
-RUN go test ./... && CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /directfin ./cmd/directfin
+RUN go test ./... && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X directfin/internal/buildinfo.Version=${VERSION}" -o /directfin ./cmd/directfin
 FROM scratch
 LABEL org.opencontainers.image.title="Directfin" org.opencontainers.image.licenses="AGPL-3.0-only"
 COPY LICENSE /licenses/Directfin-LICENSE
