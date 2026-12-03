@@ -8,9 +8,9 @@ A standalone Go standard-library-only, read-only local movie/TV/music server imp
 ## Brand and web experience
 
 The following are approved **design concept boards**, not screenshots of the shipping web UI. They illustrate the Directfin identity and visual direction. The web interface implements the logo, library cards, browsing, unified search and single-file playback; the concept also depicts future features such as watch history, watchlists, playlists and a persistent playback bar that are **not implemented**.
-
+<!--
 ![Directfin brand identity system concept](assets/branding/brand-identity-concept.png)
-
+-->
 ![Directfin web product experience concept](assets/branding/web-experience-concept.png)
 
 [Brand guidelines and reusable logo assets](docs/branding.md) · [Grafana setup](docs/grafana.md) · [Importable Grafana dashboard](docs/directfin-grafana.json)
@@ -40,7 +40,11 @@ The following are approved **design concept boards**, not screenshots of the shi
 
 No server-side transcoding or remuxing is available. Playback depends on the player's native media-format and codec support. Watch history, resume state and recommendations are not implemented. Report the client/version and sanitized request logs when encountering errors.
 
-## Run
+## Install
+
+The official Linux AMD64 and ARM64 images are published to `ghcr.io/mzoookle/directfin`. For a new installation, download the [Compose example](compose.yaml) and [environment template](.env.example) from the same release, then follow the [installation guide](docs/installation.md) to configure credentials and read-only library mounts. Use `DIRECTFIN_IMAGE` in `.env` to select a specific release or a locally built image. The `latest` tag tracks stable releases only.
+
+## Run from source or a standalone binary
 Requires Linux and a currently security-supported Go toolchain to build. Build with `go build -o directfin ./cmd/directfin` or use the Containerfile. Set both video library directories (even if one is empty) when any video adapter is enabled. A Subsonic-only configuration does not require video directories.
 
 ```sh
@@ -91,6 +95,7 @@ Use a private network or HTTPS. Metrics include library counts by type, complete
 
 ## Documentation
 
+- [Installation and upgrades](docs/installation.md) — Docker, Podman, Incus and standalone Linux binaries.
 - [Configuration and deployment](docs/configuration.md) — all environment settings, music, DLNA, Cast and cache options.
 - [API testing](docs/api-testing.md) — local compatibility smoke tests.
 - [Security policy](SECURITY.md) and [source/security review](docs/security-audit.md) — deployment trust boundaries and audit findings.

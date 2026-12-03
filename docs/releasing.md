@@ -1,11 +1,34 @@
 # Release engineering
 
-The workflows derive the image name from the actual GitHub repository. Stage in a private repository first. Adding these files does not create a repository or publish artifacts.
+The official repository is `mzoookle/directfin`; workflows derive the GHCR image path from the actual repository. Keep development changes on branches and merge reviewed pull requests into `main` after required CI and Security checks pass.
 
-1. Create an empty GitHub repository. Import the source, review `git status` for secrets and private library data, and push `main` without tags. Enable Actions, review permissions, and protect `main` with required CI checks.
-2. Verify CI and the Go vulnerability scan. Enable GitHub CodeQL and dependency review where available (not included in these initial workflows). Review and pin third-party actions to verified full commit SHAs and the Go image to a vetted digest before stable distribution. The current workflows use action major tags and a supported Go branch.
-3. Tag the tested commit `v1.0.0-rc.1` and push the tag. The release workflow checks CI and govulncheck before publishing the binary and matching source archives with SHA-256 checksums. It then builds and pushes AMD64/ARM64 images to GHCR. RC tags do not update `latest`. GitHub Actions uses `GITHUB_TOKEN`; no separate registry password is necessary. Keep a private package private until corresponding source is accessible.
-4. Verify checksums, inspect OCI source/revision labels and manifest, scan the actual images, and smoke-test both architectures. Enable private vulnerability reporting and review all distribution rights before public release. Hosted workflows and container builds have not been executed in the development sandbox.
-5. When all gates pass, update release-version reporting to the final version, tag the reviewed commit `v1.0.0`, and push. Stable tags publish exact, minor, major and latest tags. Only push increasing stable versions: aliases move on every stable tag. No automatic edge publishing is enabled. If the container job fails after release creation, rerun only failed jobs. Do not retag different source as the same version.
+## Before tagging
 
-See [source availability](source-availability.md) for AGPL distribution and hosted-fork requirements. Repository settings and package visibility require maintainer action.
+- Verify Go tests, race detector, vet, JavaScript tests and govulncheck. Review dependency updates, external Action commit pins and the multi-platform Go builder digest. CodeQL is configured separately in repository settings where available.
+- Confirm the default branch is protected, release tags cannot be moved or deleted, and GitHub Actions has read-only default permissions. Release jobs explicitly request necessary write permissions. Keep workflow pins current.
+- Review release notes, installation documentation, source and Git history for secrets, private media paths, caches and other unintended disclosures. Enable private vulnerability reporting where available.
+- Use an increasing version; do not reuse an existing tag. The workflow injects the version into binaries and images automatically. No manual application version change is needed.
+
+## Publish
+
+For a new stable release, replace the example version below with the intended version. For prereleases use `vX.Y.Z-rc.N`. Tag only the reviewed, tested commit on `main`.
+
+```sh
+git switch main
+git pull --ff-only
+git status
+git tag -a v1.0.0 -m "Directfin v1.0.0"
+git push origin v1.0.0
+```
+
+The tag-triggered workflow runs CI and govulncheck, creates a GitHub release with binaries, matching corresponding-source archive and SHA-256 checksums, then publishes AMD64/ARM64 images to GHCR. Stable tags update exact, minor, major and `latest` image tags; prereleases update only their exact tag. Older stable tags must not be published out of order because aliases would move backward. The GitHub CLI creates a draft and uploads assets before publishing the release, which is compatible with immutable releases. GitHub release and GHCR publication are separate operations; a release may be visible before the image is ready. If only the container job fails, rerun the failed jobs rather than recreating an immutable release.
+
+## Verify distribution
+
+- Download the release archives and `SHA256SUMS`; run `sha256sum -c SHA256SUMS`.
+- Inspect the image index and verify both Linux architectures, OCI source, license, revision and version labels. For public releases verify pulls from a clean unauthenticated client.
+- Scan the published AMD64 and ARM64 images with a current Trivy vulnerability database. Review all high/critical findings in conjunction with govulncheck; resolve or explicitly document any accepted risk. Image scanning is currently manual, not a release workflow gate.
+- Execute `directfin --version` for both architectures on suitable hosts, then test startup, readiness, playback and metrics. Manifest presence alone is not runtime validation.
+- Check that the published source archive and license match the image revision. Ensure corresponding source is available to recipients. See [source availability](source-availability.md).
+
+For the first public release, verify repository and GHCR visibility separately, enable available public security features (including CodeQL and private vulnerability reporting), and verify rule enforcement. Never include credentials or library files in release assets. Publish the announcement only after stable artifacts and image pulls pass the checks above.

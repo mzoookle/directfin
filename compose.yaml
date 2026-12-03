@@ -1,6 +1,6 @@
 services:
   directfin:
-    image: ghcr.io/mzoookle/directfin:1.0.0-rc.1
+    image: ${DIRECTFIN_IMAGE:-ghcr.io/mzoookle/directfin:latest}
     restart: unless-stopped
     environment:
       DIRECTFIN_PUBLIC_ARTWORK: "${DIRECTFIN_PUBLIC_ARTWORK:-false}"

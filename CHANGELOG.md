@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.0 — Initial stable release
+
+- Finalize the installation and upgrade guide and default Compose image reference.
+- Document the reviewed release process and manual image verification gates.
+- No media feature or runtime code changes from the final release candidate.
+
 ## v1.0.0-rc.2 — Release hardening
 
 - Pin existing external GitHub Actions to upstream commit SHAs, retaining SHA-256 checkout support.
