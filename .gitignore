@@ -1,0 +1,8 @@
+.env
+/directfin
+.env.*
+!.env.example
+music-metadata-v1.json
+.music-cache-*
+
+/dist/

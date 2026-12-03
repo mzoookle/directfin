@@ -1,0 +1,75 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+    steps:
+      - id: tag
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+  ci:
+    needs: validate
+    uses: ./.github/workflows/ci.yml
+  security:
+    needs: validate
+    uses: ./.github/workflows/security.yml
+  artifacts:
+    needs: [validate, ci, security]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.x'
+          check-latest: true
+          cache: false
+      - name: Build binaries and corresponding source
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          for arch in amd64 arm64; do
+            name="directfin-$VERSION-linux-$arch"
+            dir="dist/$name"
+            mkdir -p "$dir"
+            GOOS=linux GOARCH="$arch" CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o "$dir/directfin" ./cmd/directfin
+            cp LICENSE "$dir/LICENSE"
+            cp "$(go env GOROOT)/LICENSE" "$dir/Go-LICENSE"
+            printf 'Corresponding source: %s/%s/tree/%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_SHA" > "$dir/SOURCE.txt"
+            tar -C dist -czf "dist/$name.tar.gz" "$name"
+            rm -r "$dir"
+          done
+          git archive --format=tar.gz --prefix="directfin-$VERSION/" -o "dist/directfin-$VERSION-source.tar.gz" "$GITHUB_SHA"
+          (cd dist && sha256sum *.tar.gz > SHA256SUMS)
+      - name: Publish release artifacts
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [[ "$VERSION" == *-* ]]; then args+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" dist/*.tar.gz dist/SHA256SUMS --verify-tag --generate-notes "${args[@]}"
+  container:
+    needs: [validate, artifacts]
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/container.yml
+    with:
+      version: ${{ needs.validate.outputs.version }}

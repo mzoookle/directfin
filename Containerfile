@@ -1,0 +1,15 @@
+FROM docker.io/library/golang:1.27-alpine AS build
+WORKDIR /src
+COPY go.mod ./
+COPY cmd ./cmd
+COPY internal ./internal
+RUN go test ./... && CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /directfin ./cmd/directfin
+FROM scratch
+LABEL org.opencontainers.image.title="Directfin" org.opencontainers.image.licenses="AGPL-3.0-only"
+COPY LICENSE /licenses/Directfin-LICENSE
+COPY --from=build /usr/local/go/LICENSE /licenses/Go-LICENSE
+COPY --from=build /directfin /directfin
+USER 65532:65532
+EXPOSE 8096 8097 32400 8200 1900/udp
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s CMD ["/directfin", "healthcheck"]
+ENTRYPOINT ["/directfin"]

@@ -1,0 +1,104 @@
+# Directfin
+
+![Directfin — Less server. More media.](assets/branding/github-social-preview.png)
+
+**Less server. More media.**
+A standalone Go standard-library-only, read-only local movie/TV/music server implementing small Jellyfin-, Emby- and Plex-compatible API subsets. Optional Subsonic music API, LAN-only UPnP AV/DLNA and a small embedded browser with Google Cast sender support. No external metadata, database, FFmpeg, transcoding or STRM. Not affiliated with Jellyfin, Emby, Plex or ARVIO.
+
+## Brand and web experience
+
+The following are approved **design concept boards**, not screenshots of the shipping web UI. They illustrate the Directfin identity and visual direction. The web interface implements the logo, library cards, browsing, unified search and single-file playback; the concept also depicts future features such as watch history, watchlists, playlists and a persistent playback bar that are **not implemented**.
+
+![Directfin brand identity system concept](assets/branding/brand-identity-concept.png)
+
+![Directfin web product experience concept](assets/branding/web-experience-concept.png)
+
+[Brand guidelines and reusable logo assets](docs/branding.md) · [Grafana setup](docs/grafana.md) · [Importable Grafana dashboard](docs/directfin-grafana.json)
+
+## Client compatibility — read before connecting
+
+**Directfin is a minimal local file server, not a drop-in replacement for the official media servers.** Its optional built-in browser is not their web frontend. It does not ship their web frontends, implement their complete APIs, or provide their cloud account services. Prefer independent clients that render their own interface and accept manually configured local servers. Compatibility depends on the client and version; an enabled adapter alone is not a guarantee of playback.
+
+| Client | Status |
+|---|---|
+| ARVIO (Jellyfin/Silo mode) | Movie/episode playback, local matching, seeking and multiple versions validated on earlier builds; artwork N/A (ARVIO uses its own TMDB metadata). |
+| Findroid | Login, browsing, artwork and playback confirmed with signed source IDs enabled (now default). |
+| Yamby (Emby) | Login, browsing, playback and artwork confirmed. |
+| Official Jellyfin Android mobile | Not supported: requires the server-hosted Jellyfin Web frontend. |
+| Official Emby app (tested client) | Not supported: requests `/emby/web/index.html`; no Emby frontend is bundled. |
+| Plezy (Jellyfin and Emby modes) | Login, browsing, playback and artwork confirmed. |
+| Plezy / Moonfin (Plex mode) | Account discovery not supported; local-only Plex adapter remains experimental. |
+| Official Plex apps | Not supported: no Plex account claiming, cloud discovery or account authentication. Do not provide Plex account tokens. |
+| Moonfin (Jellyfin mode) | Login, browsing, playback and artwork confirmed. |
+| VLC (DLNA) | Discovery, movies and TV hierarchy, artwork, playback and seeking confirmed. |
+| Embedded web browser | Login, browsing, search, artwork and MP4 playback confirmed. |
+| Google Cast receivers | Device discovery and receiver connection passed in testing; compatible MP4 playback passed; MP3/FLAC playback, music metadata and receiver album artwork validated. |
+| Wholphin (Jellyfin) | Login, browsing, artwork and playback confirmed. |
+| ARVIO (Subsonic) and DSub2000 | Validated browsing, artwork, search, MP3/FLAC playback and seeking. |
+| Substreamer | Connection issue reported; URL handling not yet diagnosed. Backlog. |
+| Jellyfin Android TV, other independent clients | Not yet validated. |
+
+No server-side transcoding or remuxing is available. Playback depends on the player's native media-format and codec support. Watch history, resume state and recommendations are not implemented. Report the client/version and sanitized request logs when encountering errors.
+
+## Run
+Requires Linux and a currently security-supported Go toolchain to build. Build with `go build -o directfin ./cmd/directfin` or use the Containerfile. Set both video library directories (even if one is empty) when any video adapter is enabled. A Subsonic-only configuration does not require video directories.
+
+```sh
+export DIRECTFIN_MOVIES=/path/to/movies DIRECTFIN_TV=/path/to/tv
+export DIRECTFIN_USER=media
+read -rs -p 'Media password (12+ characters): ' DIRECTFIN_PASSWORD; echo
+export DIRECTFIN_PASSWORD
+export DIRECTFIN_TOKEN_SECRET=$(openssl rand -hex 32)
+./directfin
+```
+Persist the secret and password securely across restarts or existing client tokens will stop working. Default listen is :8096; set DIRECTFIN_LISTEN=127.0.0.1:8096 for local-only tests. Connect ARVIO as Jellyfin/Silo with the configured credentials. For a separate MediaBrowser/Plex web client that needs CORS, set DIRECTFIN_WEB_ORIGIN to its exact HTTP(S) origin, e.g. https://media.example.net. The built-in browser does not need this setting. HTTPS may be required by browsers; terminate TLS in your proxy. No built-in TLS. Keep on trusted LAN or behind a TLS proxy with rate limiting; single shared account, deterministic revocable token (rotate secret), shared login throttling (20-request burst, 30 requests/minute sustained; includes failed Web/Subsonic authentication and MediaBrowser login attempts). Do not expose raw HTTP publicly. Media mounts must be trusted and read-only; symlinks are skipped and file opens reject symlinks in every path component; trusted read-only mounts are still required (hardlinks and privileged mount changes are outside the protection model).
+
+## Buildah and Incus
+```sh
+buildah bud -t localhost/directfin:local -f Containerfile .
+```
+Publish to a registry accessible by incus-compose, or import the OCI image using your existing workflow. Update image name and mount paths in compose.yaml, copy .env.example to .env, set real secrets, then deploy with your incus-compose workflow. The container runs as UID/GID 65532; ensure mapped IDs can read the mounts. Compose is an example, not tested on Incus here. Keep .env private (chmod 600).
+
+## Library layout
+```
+movies/The Matrix (1999) [tmdbid-603]/The Matrix (1999).mkv
+movies/The Matrix (1999) [tmdbid-603]/The Matrix (1999) - 1080p.mp4
+movies/The Matrix (1999) [tmdbid-603]/poster.jpg
+movies/The Matrix (1999) [tmdbid-603]/fanart.jpg
+tv/Breaking Bad (2008) [tmdbid-1396]/tvshow.nfo
+tv/Breaking Bad (2008) [tmdbid-1396]/Season 01/Breaking Bad S01E01.mkv
+```
+One movie per top-level folder; multiple video files therein are treated as alternate versions (no extras handling). Loose movie files are also recognized. TV requires one top-level series folder and SxxExx filenames. Multi-episode files are not supported. NFO title/year/uniqueid tags override inferred data. Optional poster/fanart and episode thumb images are served unchanged. No downloaded artwork or metadata. The library is enumerated every five minutes (DIRECTFIN_SCAN_INTERVAL); unchanged snapshots are not published, and file sizes are cached at scan time. Failed refreshes retain the previous snapshot. IDs derive from paths and episode numbers, so renames can change IDs. No persisted watch state; see [configuration](docs/configuration.md) for the optional music metadata cache.
+
+## API
+Captured routes: GET System/Info/Public, POST Users/AuthenticateByName, GET Users/{id}/Views, GET Users/{id}/Items, GET Items/{id}/Images/Primary and Backdrop/{index}, GET/HEAD Videos/{id}/stream. Also basic Items, UserViews, Users/Me and PlaybackInfo routes. List supports ParentId, Recursive, IncludeItemTypes, ExcludeItemTypes, SearchTerm, Ids, Years, AnyProviderIdEquals, StartIndex, Limit, SortOrder. Other filters and SortBy semantics are not implemented. Source IDs select versions; original bytes served using http.ServeContent. No duration, codec probing, or embedded/external subtitle descriptors. Playback-report endpoints acknowledge authenticated reports but do not persist them. Browser/player codec support determines playback. No assertion of complete ARVIO or Jellyfin compatibility.
+
+## Test
+`go test -v ./...` and `go vet ./...`. Tests use synthetic byte files, not real video. Try login, Movies/TV browsing, catalog-to-local matching, multiple versions, playback and seeking in ARVIO. Report failed route/status and sanitized query parameter names, never tokens/passwords. Physical client compatibility and Incus deployment are separately user-validated as described above; automated tests use synthetic fixtures.
+
+### Prometheus scrape example
+```yaml
+scrape_configs:
+  - job_name: directfin
+    metrics_path: /metrics
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/secrets/directfin-token
+    static_configs:
+      - targets: ['directfin:8096']
+```
+Use a private network or HTTPS. Metrics include library counts by type, completed API requests/errors/bytes, active requests (including active video requests, not unique viewers), scan success/error counts, last scan duration and last successful scan timestamp. Health/metrics scrapes are excluded from API request counters. Additional scan, cache and Go runtime metrics are included in the [Grafana dashboard](docs/directfin-grafana.json). Use existing Incus/node metrics for container CPU and RSS. Example PromQL: `time() - directfin_last_successful_scan_timestamp_seconds` and `increase(directfin_scan_errors_total[15m])`.
+
+## Documentation
+
+- [Configuration and deployment](docs/configuration.md) — all environment settings, music, DLNA, Cast and cache options.
+- [API testing](docs/api-testing.md) — local compatibility smoke tests.
+- [Security policy](SECURITY.md) and [source/security review](docs/security-audit.md) — deployment trust boundaries and audit findings.
+- [Release engineering](docs/releasing.md) — CI and release process.
+- [Changelog](CHANGELOG.md) — release history and upgrade notes.
+
+## License
+
+Directfin is licensed under the [GNU Affero General Public License v3.0 only](LICENSE) (`AGPL-3.0-only`). Commercial use is permitted. Modified versions offered as network services must offer their corresponding source to users as required by Section 13. Independent API clients do not automatically become AGPL-covered. See [source availability](docs/source-availability.md), [branding guidelines](docs/branding.md), and [contributing](CONTRIBUTING.md).
+
+AI Use for branding and documentation
