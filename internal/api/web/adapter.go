@@ -36,7 +36,8 @@ type entry struct {
 	Name, Link, Format, MIME, URL, CastURL, CastLink string
 	Folder, Audio                                    bool
 	Size                                             int64
-	Art, Icon, Kind                                  string
+	Art, Icon, Kind, Detail                          string
+	Disabled                                         bool
 }
 type view struct {
 	Title, Search, Parent, Prev, Next, CastBase string
@@ -46,6 +47,8 @@ type view struct {
 	Scope, AllLink, VideoLink, MusicLink        string
 	ResultCount                                 int
 	SearchAction, ParentLink                    string
+	MoviesLink, TVLink, Active                  string
+	Home, MusicHome                             bool
 }
 
 func (a *Adapter) login(w http.ResponseWriter, r *http.Request) bool {
@@ -145,7 +148,7 @@ func (a *Adapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; media-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 	q := r.URL.Query()
 	id := q.Get("parent")
-	v := view{Title: "Your library", Cast: a.Cast, CastBase: a.CastBase, Music: a.Music, SearchAction: "/browse/"}
+	v := view{Title: "Your Media Library", Cast: a.Cast, CastBase: a.CastBase, Music: a.Music, SearchAction: "/browse/"}
 	var items []*library.Item
 	if id != "" {
 		i := x.Items[id]
@@ -221,6 +224,8 @@ func (a *Adapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if a.Music && id == "" && offset == 0 {
 		v.Entries = append(v.Entries, entry{Name: "Music", Link: "/browse/music", Folder: true, Icon: "music"})
 	}
+	v.Home = id == ""
+	a.decorateView(x, &v, id)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if r.Method == "GET" {
 		page.ExecuteTemplate(w, "page.html", v)

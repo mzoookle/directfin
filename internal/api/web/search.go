@@ -159,6 +159,7 @@ func (a *Adapter) searchPage(w http.ResponseWriter, r *http.Request, x *library.
 		v.Entries = append(v.Entries, e)
 	}
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; media-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+	a.decorateView(x, &v, "")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if r.Method == "GET" {
 		page.ExecuteTemplate(w, "page.html", v)
