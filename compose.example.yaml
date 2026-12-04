@@ -1,0 +1,50 @@
+services:
+  directfin:
+    image: ${DIRECTFIN_IMAGE:-ghcr.io/mzoookle/directfin:latest}
+    restart: unless-stopped
+    environment:
+      DIRECTFIN_PUBLIC_ARTWORK: "${DIRECTFIN_PUBLIC_ARTWORK:-false}"
+      DIRECTFIN_DEBUG: "${DIRECTFIN_DEBUG:-false}"
+      DIRECTFIN_JELLYFIN_SIGNED_SOURCE_IDS: "${DIRECTFIN_JELLYFIN_SIGNED_SOURCE_IDS:-true}"
+      DIRECTFIN_API_SUBSONIC: "${DIRECTFIN_API_SUBSONIC:-false}"
+      DIRECTFIN_MUSIC: /media/music
+      DIRECTFIN_MUSIC_SCAN_WORKERS: "${DIRECTFIN_MUSIC_SCAN_WORKERS:-4}"
+      DIRECTFIN_CACHE_DIR: "${DIRECTFIN_CACHE_DIR:-}"
+      DIRECTFIN_API_JELLYFIN: "${DIRECTFIN_API_JELLYFIN:-true}"
+      DIRECTFIN_API_EMBY: "${DIRECTFIN_API_EMBY:-false}"
+      DIRECTFIN_API_PLEX: "${DIRECTFIN_API_PLEX:-false}"
+      DIRECTFIN_API_DLNA: "${DIRECTFIN_API_DLNA:-false}"
+      DIRECTFIN_API_WEB: "${DIRECTFIN_API_WEB:-false}"
+      DIRECTFIN_API_CAST: "${DIRECTFIN_API_CAST:-false}"
+      DIRECTFIN_DLNA_LISTEN: "${DIRECTFIN_DLNA_LISTEN:-:8200}"
+      DIRECTFIN_DLNA_BASE_URL: "${DIRECTFIN_DLNA_BASE_URL:-}"
+      DIRECTFIN_DLNA_NETWORKS: "${DIRECTFIN_DLNA_NETWORKS:-}"
+      DIRECTFIN_DLNA_INTERFACE: "${DIRECTFIN_DLNA_INTERFACE:-}"
+      DIRECTFIN_CAST_MEDIA_BASE_URL: "${DIRECTFIN_CAST_MEDIA_BASE_URL:-}"
+      DIRECTFIN_WEB_ORIGIN: "${DIRECTFIN_WEB_ORIGIN:-}"
+      DIRECTFIN_EMBY_LISTEN: ":8097"
+      DIRECTFIN_EMBY_PUBLIC_USER: "${DIRECTFIN_EMBY_PUBLIC_USER:-false}"
+      DIRECTFIN_PLEX_LISTEN: ":32400"
+      DIRECTFIN_PLEX_TOKEN: ${DIRECTFIN_PLEX_TOKEN:-}
+      DIRECTFIN_USER: ${DIRECTFIN_USER}
+      DIRECTFIN_PASSWORD: ${DIRECTFIN_PASSWORD}
+      DIRECTFIN_TOKEN_SECRET: ${DIRECTFIN_TOKEN_SECRET}
+      DIRECTFIN_SCAN_INTERVAL: 5m
+      DIRECTFIN_SERVER_ID: directfin
+      DIRECTFIN_SHUTDOWN_TIMEOUT: 30s
+      # DIRECTFIN_METRICS_TOKEN: ${DIRECTFIN_METRICS_TOKEN}
+    volumes:
+      - /path/to/movies:/media/movies:ro
+      - /path/to/tv:/media/tv:ro
+      # - /path/to/music:/media/music:ro
+      # - /path/to/directfin-cache:/cache:rw
+    ports:
+      - "8096:8096"
+      # Publish only when the respective adapter is enabled.
+      # - "8097:8097"
+      # - "32400:32400"
+
+    # DLNA multicast: on Linux, use network_mode: host instead of the ports
+    # block above (remove the entire ports block). Bind the DLNA listener to
+    # your LAN IP, configure its advertised URL and restrict the host firewall.
+    # Do not forward UDP 1900 or TCP 8200 to the internet.
