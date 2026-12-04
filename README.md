@@ -42,7 +42,7 @@ No server-side transcoding or remuxing is available. Playback depends on the pla
 
 ## Install
 
-The official Linux AMD64 and ARM64 images are published to `ghcr.io/mzoookle/directfin`. For a new installation, download the [Compose example](compose.yaml) and [environment template](.env.example) from the same release, then follow the [installation guide](docs/installation.md) to configure credentials and read-only library mounts. Use `DIRECTFIN_IMAGE` in `.env` to select a specific release or a locally built image. The `latest` tag tracks stable releases only.
+The official Linux AMD64 and ARM64 images are published to `ghcr.io/mzoookle/directfin`. For a new installation, download the [Compose example](compose.example.yaml) and [environment template](.env.example) from the same release, then follow the [installation guide](docs/installation.md) to configure credentials and read-only library mounts. Use `DIRECTFIN_IMAGE` in `.env` to select a specific release or a locally built image. The `latest` tag tracks stable releases only.
 
 ## Run from source or a standalone binary
 Requires Linux and a currently security-supported Go toolchain to build. Build with `go build -o directfin ./cmd/directfin` or use the Containerfile. Set both video library directories (even if one is empty) when any video adapter is enabled. A Subsonic-only configuration does not require video directories.
@@ -61,7 +61,7 @@ Persist the secret and password securely across restarts or existing client toke
 ```sh
 buildah bud -t localhost/directfin:local -f Containerfile .
 ```
-Publish to a registry accessible by incus-compose, or import the OCI image using your existing workflow. Update image name and mount paths in compose.yaml, copy .env.example to .env, set real secrets, then deploy with your incus-compose workflow. The container runs as UID/GID 65532; ensure mapped IDs can read the mounts. Compose is an example, not tested on Incus here. Keep .env private (chmod 600).
+Publish to a registry accessible by incus-compose, or import the OCI image using your existing workflow. Copy compose.example.yaml and update image name and mount paths in compose.yaml, copy .env.example to .env, set real secrets, then deploy with your incus-compose workflow. The container runs as UID/GID 65532; ensure mapped IDs can read the mounts. Compose is an example, not tested on Incus here. Keep .env private (chmod 600).
 
 ## Library layout
 ```

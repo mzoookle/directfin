@@ -4,7 +4,7 @@ Directfin serves original local media files on Linux (AMD64 or ARM64). It does n
 
 ## Docker Compose (recommended)
 
-Download `compose.yaml` and `.env.example` from the matching [release source archive](https://github.com/mzoookle/directfin/releases), or clone the repository and check out the desired release tag. These instructions assume the official repository and container package have been made public and a stable release has been published. Before that, use an existing exact RC tag and authenticate to GHCR if necessary.
+Download `compose.example.yaml` and `.env.example` from the matching [release source archive](https://github.com/mzoookle/directfin/releases), or clone the repository and check out the desired release tag. These instructions assume the official repository and container package have been made public and a stable release has been published. Before that, use an existing exact RC tag and authenticate to GHCR if necessary.
 
 In a dedicated deployment directory containing the two example files:
 

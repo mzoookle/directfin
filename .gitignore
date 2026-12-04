@@ -6,3 +6,8 @@ music-metadata-v1.json
 .music-cache-*
 
 /dist/
+
+compose.yaml
+compose.yml
+docker-compose.yaml
+docker-compose.yml
