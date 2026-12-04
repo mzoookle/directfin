@@ -66,7 +66,7 @@ func TestSubsonicAdapter(t *testing.T) {
 	}
 	store := &library.Store{}
 	store.Store(&library.Index{Items: map[string]*library.Item{}, Music: m})
-	c := config.Config{Subsonic: true, Username: "media", Password: "test-password", MetricsToken: strings.Repeat("m", 32)}
+	c := config.Config{Subsonic: true, WebOrigin: "https://arvio.example.net", Username: "media", Password: "test-password", MetricsToken: strings.Repeat("m", 32)}
 	monitor := newMonitor(c, store)
 	q := url.Values{"u": {"media"}, "t": {}, "s": {"salt"}, "v": {"1.16.1"}, "c": {"test"}, "f": {"json"}}
 	hash := md5.Sum([]byte(c.Password + "salt"))
@@ -74,11 +74,15 @@ func TestSubsonicAdapter(t *testing.T) {
 	req := func(method, cmd string, params url.Values, rangeHeader string) *httptest.ResponseRecorder {
 		t.Helper()
 		r := httptest.NewRequest(method, "/rest/"+cmd+"?"+params.Encode(), nil)
+		r.Header.Set("Origin", c.WebOrigin)
 		if rangeHeader != "" {
 			r.Header.Set("Range", rangeHeader)
 		}
 		w := httptest.NewRecorder()
 		monitor.ServeHTTP(w, r)
+		if c.Subsonic && w.Header().Get("Access-Control-Allow-Origin") != c.WebOrigin {
+			t.Fatalf("%s: missing configured CORS origin", cmd)
+		}
 		return w
 	}
 	for _, cmd := range []string{"ping.view", "getArtists.view", "getMusicFolders.view", "getAlbumList2.view", "search3.view", "getGenres.view", "getStarred2.view", "getPlaylists.view", "getScanStatus.view"} {
@@ -97,6 +101,9 @@ func TestSubsonicAdapter(t *testing.T) {
 	w = req("GET", "stream.view", q, "bytes=0-3")
 	if w.Code != 206 || w.Body.String() != "fLaC" || w.Header().Get("Content-Type") != "audio/flac" {
 		t.Fatalf("range %d %s", w.Code, w.Body.String())
+	}
+	if !strings.Contains(w.Header().Get("Access-Control-Expose-Headers"), "Content-Range") {
+		t.Fatal("range response header not exposed to browser")
 	}
 	w = req("GET", "getCoverArt.view", q, "")
 	if w.Code != 200 || w.Body.String() != "art" {

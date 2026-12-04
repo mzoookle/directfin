@@ -17,7 +17,7 @@ Directfin runs as one read-only local media process on Linux. Use a supported Go
 | `DIRECTFIN_SCAN_INTERVAL` | `5m` | Full directory enumeration interval, at least one second |
 | `DIRECTFIN_SHUTDOWN_TIMEOUT` | `30s` | Graceful shutdown deadline |
 | `DIRECTFIN_DEBUG` | `false` | Sanitized request diagnostics |
-| `DIRECTFIN_WEB_ORIGIN` | unset | Exact HTTP(S) origin allowed for MediaBrowser/Plex CORS; not needed for built-in browser |
+| `DIRECTFIN_WEB_ORIGIN` | unset | Exact HTTP(S) origin allowed for MediaBrowser/Plex/Subsonic CORS; not needed for built-in browser |
 | `DIRECTFIN_API_JELLYFIN` | `true` | Jellyfin adapter |
 | `DIRECTFIN_API_EMBY` | `false` | Emby adapter |
 | `DIRECTFIN_API_PLEX` | `false` | Experimental Plex adapter |

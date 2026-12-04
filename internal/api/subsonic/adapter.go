@@ -28,6 +28,7 @@ type Adapter struct {
 	Store       *library.Store
 	Credentials auth.Credentials
 	Limiter     *auth.Limiter
+	Origin      string
 	ScanStatus  func() (bool, int64)
 }
 
@@ -267,6 +268,9 @@ func match(query string, vals ...string) bool {
 	return false
 }
 func (a *Adapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if handleCORS(w, r, a.Origin) {
+		return
+	}
 	if r.Method != "GET" && r.Method != "HEAD" && r.Method != "POST" {
 		http.Error(w, "Method not allowed", 405)
 		return
