@@ -93,6 +93,9 @@ scrape_configs:
 ```
 Use a private network or HTTPS. Metrics include library counts by type, completed API requests/errors/bytes, active requests (including active video requests, not unique viewers), scan success/error counts, last scan duration and last successful scan timestamp. Health/metrics scrapes are excluded from API request counters. Additional scan, cache and Go runtime metrics are included in the [Grafana dashboard](docs/directfin-grafana.json). Use existing Incus/node metrics for container CPU and RSS. Example PromQL: `time() - directfin_last_successful_scan_timestamp_seconds` and `increase(directfin_scan_errors_total[15m])`.
 
+## AI
+Disclosure of AI Use for some development, branding, and documentation.
+
 ## Documentation
 
 - [Installation and upgrades](docs/installation.md) — Docker, Podman, Incus and standalone Linux binaries.
@@ -105,5 +108,3 @@ Use a private network or HTTPS. Metrics include library counts by type, complete
 ## License
 
 Directfin is licensed under the [GNU Affero General Public License v3.0 only](LICENSE) (`AGPL-3.0-only`). Commercial use is permitted. Modified versions offered as network services must offer their corresponding source to users as required by Section 13. Independent API clients do not automatically become AGPL-covered. See [source availability](docs/source-availability.md), [branding guidelines](docs/branding.md), and [contributing](CONTRIBUTING.md).
-
-> [!NOTE] AI Use for some development, branding, and documentation
