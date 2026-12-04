@@ -146,6 +146,8 @@ func (a *Adapter) musicPage(w http.ResponseWriter, r *http.Request) {
 		e := &v.Entries[i]
 		a.signAudioEntry(e)
 	}
+	v.MusicHome = kind == "" && search == ""
+	a.decorateView(x, &v, "")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if r.Method == "GET" {
 		page.ExecuteTemplate(w, "page.html", v)
