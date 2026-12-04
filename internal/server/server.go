@@ -52,7 +52,7 @@ func newMonitor(c config.Config, store *library.Store) *metrics.Monitor {
 	limiter := &auth.Limiter{}
 	var jf, em, px, browser, music http.Handler
 	if c.Subsonic {
-		music = &subsonic.Adapter{Store: store, Credentials: creds, Limiter: limiter, ScanStatus: func() (bool, int64) { return monitor.MusicScanning.Load(), monitor.MusicLastScan.Load() }}
+		music = &subsonic.Adapter{Store: store, Credentials: creds, Limiter: limiter, Origin: c.WebOrigin, ScanStatus: func() (bool, int64) { return monitor.MusicScanning.Load(), monitor.MusicLastScan.Load() }}
 	}
 	if c.Web {
 		browser = &webapi.Adapter{Store: store, Credentials: creds, Limiter: limiter, Cast: c.Cast, CastBase: c.CastBase, Music: c.Subsonic}
