@@ -3,6 +3,7 @@ package web
 
 import (
 	"crypto/sha256"
+	"directfin/internal/api/subsonic"
 	"directfin/internal/auth"
 	"directfin/internal/library"
 	"directfin/internal/streaming"
@@ -29,17 +30,23 @@ type Adapter struct {
 	Credentials auth.Credentials
 	Limiter     *auth.Limiter
 	Music       bool
+	Remote      *subsonic.RemoteMusic
 	Cast        bool
 	CastBase    string
 }
 type entry struct {
+	RadioLink string
 	Name, Link, Format, MIME, URL, CastURL, CastLink string
 	Folder, Audio                                    bool
 	Size                                             int64
 	Art, Icon, Kind, Detail                          string
 	Disabled                                         bool
+	Remote                                           bool
 }
 type view struct {
+	RemoteMusic bool
+	QueueRadio bool
+	QueueAlbum bool
 	Title, Search, Parent, Prev, Next, CastBase string
 	Entries                                     []entry
 	Cast, Music, Audio, Mixed                   bool
@@ -248,6 +255,21 @@ func (a *Adapter) castPage(w http.ResponseWriter, r *http.Request, x *library.In
 		}
 		if x == nil || x.Music == nil {
 			http.Error(w, "Music library not ready", 503)
+			return
+		}
+		if subsonic.IsRemoteTrack(track) {
+			if a.Remote == nil {
+				http.NotFound(w, r)
+				return
+			}
+			t, err := a.Remote.ResolveTrack(r.Context(), track)
+			if err != nil {
+				http.Error(w, "Remote audio unavailable", http.StatusBadGateway)
+				return
+			}
+			v := castView{Name: t.Title, URL: a.CastBase + a.audioURL(t.ID), MIME: "audio/mp4", Base: a.CastBase, Audio: true, Artist: t.Artist, Album: t.Album}
+			v.Art = a.CastBase + "/browse/cast-art/" + t.ID + "?grant=" + url.QueryEscape(a.Credentials.StreamGrantFor("web-audio-art", t.ID, t.ID, time.Now().Add(12*time.Hour)))
+			a.renderCast(w, r, v)
 			return
 		}
 		t := x.Music.Tracks[track]

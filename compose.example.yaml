@@ -1,5 +1,6 @@
 services:
   directfin:
+    container_name: directfin
     image: ${DIRECTFIN_IMAGE:-ghcr.io/mzoookle/directfin:latest}
     restart: unless-stopped
     environment:
@@ -7,6 +8,10 @@ services:
       DIRECTFIN_DEBUG: "${DIRECTFIN_DEBUG:-false}"
       DIRECTFIN_JELLYFIN_SIGNED_SOURCE_IDS: "${DIRECTFIN_JELLYFIN_SIGNED_SOURCE_IDS:-true}"
       DIRECTFIN_API_SUBSONIC: "${DIRECTFIN_API_SUBSONIC:-false}"
+      DIRECTFIN_REMOTE_MUSIC_ENABLED: "${DIRECTFIN_REMOTE_MUSIC_ENABLED:-false}"
+      DIRECTFIN_INVIDIOUS_URL: "${DIRECTFIN_INVIDIOUS_URL:-}"
+      DIRECTFIN_REMOTE_MUSIC_SEARCH_MODE: "${DIRECTFIN_REMOTE_MUSIC_SEARCH_MODE:-combined}"
+      DIRECTFIN_YTMUSIC_API_URL: "${DIRECTFIN_YTMUSIC_API_URL:-}"
       DIRECTFIN_MUSIC: /media/music
       DIRECTFIN_MUSIC_SCAN_WORKERS: "${DIRECTFIN_MUSIC_SCAN_WORKERS:-4}"
       DIRECTFIN_CACHE_DIR: "${DIRECTFIN_CACHE_DIR:-}"
@@ -26,6 +31,9 @@ services:
       DIRECTFIN_EMBY_PUBLIC_USER: "${DIRECTFIN_EMBY_PUBLIC_USER:-false}"
       DIRECTFIN_PLEX_LISTEN: ":32400"
       DIRECTFIN_PLEX_TOKEN: ${DIRECTFIN_PLEX_TOKEN:-}
+      DIRECTFIN_REMOTE_MUSIC_ENABLED: ${DIRECTFIN_REMOTE_MUSIC_ENABLED:-false}
+      DIRECTFIN_INVIDIOUS_URL: ${DIRECTFIN_INVIDIOUS_URL:-}
+      DIRECTFIN_REMOTE_MUSIC_SEARCH_MODE: ${DIRECTFIN_REMOTE_MUSIC_SEARCH_MODE:-combined}
       DIRECTFIN_USER: ${DIRECTFIN_USER}
       DIRECTFIN_PASSWORD: ${DIRECTFIN_PASSWORD}
       DIRECTFIN_TOKEN_SECRET: ${DIRECTFIN_TOKEN_SECRET}
@@ -48,3 +56,17 @@ services:
     # block above (remove the entire ports block). Bind the DLNA listener to
     # your LAN IP, configure its advertised URL and restrict the host firewall.
     # Do not forward UDP 1900 or TCP 8200 to the internet.
+
+  # Optional metadata-only catalog. Enable with --profile ytmusic and set
+  # DIRECTFIN_YTMUSIC_API_URL=http://ytmusic-catalog:8080 in .env.
+  # No host port: this service has no inbound authentication.
+  ytmusic-catalog:
+    profiles: [ytmusic]
+    container_name: directfin-ytmusic-catalog
+    # For local builds set DIRECTFIN_YTMUSIC_IMAGE=directfin-ytmusic-catalog:local.
+    image: ${DIRECTFIN_YTMUSIC_IMAGE:-ghcr.io/mzoookle/directfin-ytmusic-catalog:latest}
+    restart: unless-stopped
+    # For Directfin with network_mode: host only: uncomment this loopback
+    # mapping and set DIRECTFIN_YTMUSIC_API_URL=http://127.0.0.1:8080.
+    # ports:
+    #   - "127.0.0.1:8080:8080"

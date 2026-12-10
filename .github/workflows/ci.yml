@@ -32,3 +32,19 @@ jobs:
           for arch in amd64 arm64; do
             GOOS=linux GOARCH="$arch" CGO_ENABLED=0 go build -trimpath -o "/tmp/directfin-$arch" ./cmd/directfin
           done
+  catalog:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build optional catalog image
+        run: docker build -f extras/ytmusic-catalog/Containerfile -t directfin-ytmusic-catalog:ci extras/ytmusic-catalog
+      - name: Check installed dependency consistency
+        run: docker run --rm --network none --entrypoint python directfin-ytmusic-catalog:ci -m pip check
+      - name: Run catalog tests without upstream access
+        run: |
+          docker run --rm --network none --entrypoint python \
+            -v "$PWD/extras/ytmusic-catalog/test_app.py:/app/test_app.py:ro" \
+            directfin-ytmusic-catalog:ci -m unittest -v test_app

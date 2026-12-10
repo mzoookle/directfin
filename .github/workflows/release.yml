@@ -2,6 +2,16 @@ name: Release
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release tag (e.g. v1.2.0 or v1.2.0-rc.1)'
+        required: true
+        type: string
+run-name: Release ${{ inputs.version || github.ref_name }}
+concurrency:
+  group: directfin-release
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
@@ -11,11 +21,24 @@ jobs:
       version: ${{ steps.tag.outputs.version }}
     steps:
       - id: tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REQUESTED_TAG: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          version="${GITHUB_REF_NAME#v}"
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]
-          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            [[ "$GITHUB_REF" == refs/heads/main ]] || { echo 'Select main for manual releases.' >&2; exit 1; }
+            tag="$REQUESTED_TAG"
+          else
+            tag="$GITHUB_REF_NAME"
+            [[ "$GITHUB_REF" == "refs/tags/$tag" ]]
+          fi
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]] || { echo 'Invalid release tag.' >&2; exit 1; }
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_RUN_ATTEMPT" == 1 ]]; then
+            existing=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" --jq ".[] | select(.ref == \"refs/tags/$tag\") | .ref")
+            [[ -z "$existing" ]] || { echo 'Release tag already exists.' >&2; exit 1; }
+          fi
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
   ci:
     needs: validate
     uses: ./.github/workflows/ci.yml
@@ -56,22 +79,53 @@ jobs:
           done
           git archive --format=tar.gz --prefix="directfin-$VERSION/" -o "dist/directfin-$VERSION-source.tar.gz" "$GITHUB_SHA"
           (cd dist && sha256sum *.tar.gz > SHA256SUMS)
+      - name: Create annotated tag for manual release
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          [[ "$GITHUB_REF" == refs/heads/main ]]
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          message="Directfin $tag (Actions run $GITHUB_RUN_ID)"
+          existing=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" --jq ".[] | select(.ref == \"refs/tags/$tag\") | .object.sha")
+          if [[ -n "$existing" ]]; then
+            # Recover only a tag already created by this same run, never adopt another release's tag.
+            [[ "$GITHUB_RUN_ATTEMPT" != 1 ]]
+            object=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$existing")
+            jq -e --arg tag "$tag" --arg sha "$GITHUB_SHA" --arg message "$message" \
+              '.tag == $tag and .object.type == "commit" and .object.sha == $sha and .message == $message' \
+              <<< "$object" >/dev/null
+          else
+            # If main advanced during validation, require a new run for the reviewed tip.
+            main=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+            [[ "$main" == "$GITHUB_SHA" ]] || { echo 'main advanced; dispatch a new release.' >&2; exit 1; }
+            object=$(gh api --method POST "repos/$GITHUB_REPOSITORY/git/tags" \
+              -f tag="$tag" -f message="$message" -f object="$GITHUB_SHA" -f type=commit --jq .sha)
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+              -f ref="refs/tags/$tag" -f sha="$object" >/dev/null
+          fi
       - name: Publish release artifacts
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.validate.outputs.version }}
         run: |
           set -euo pipefail
+          tag="v$VERSION"
+          actual=$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)
+          [[ "$actual" == "$(git rev-parse HEAD)" ]]
           args=()
           if [[ "$VERSION" == *-* ]]; then args+=(--prerelease); fi
-          notes_file="docs/releases/${GITHUB_REF_NAME}.md"
+          notes_file="docs/releases/${tag}.md"
           if [[ -f "$notes_file" ]]; then
             notes_args=(--notes-file "$notes_file")
           else
             notes_args=(--generate-notes)
           fi
 
-          gh release create "$GITHUB_REF_NAME" \
+          gh release create "$tag" \
             dist/*.tar.gz dist/SHA256SUMS \
             --verify-tag "${notes_args[@]}" "${args[@]}"
   container:

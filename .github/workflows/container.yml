@@ -20,10 +20,17 @@ jobs:
         id: tags
         env:
           VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]
-          [[ "$GITHUB_REF" == "refs/tags/v$VERSION" ]]
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            [[ "$GITHUB_REF" == refs/heads/main ]]
+          else
+            [[ "$GITHUB_REF" == "refs/tags/v$VERSION" ]]
+          fi
+          actual=$(gh api "repos/$GITHUB_REPOSITORY/commits/v$VERSION" --jq .sha)
+          [[ "$actual" == "$(git rev-parse HEAD)" && "$actual" == "$GITHUB_SHA" ]]
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
           {
             echo 'value<<EOF_TAGS'
@@ -48,6 +55,60 @@ jobs:
           file: Containerfile
           build-args: |
             VERSION=${{ inputs.version }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.tags.outputs.value }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ inputs.version }}
+            org.opencontainers.image.licenses=AGPL-3.0-only
+          provenance: true
+          sbom: true
+  publish-catalog:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compute catalog image tags
+        id: tags
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            [[ "$GITHUB_REF" == refs/heads/main ]]
+          else
+            [[ "$GITHUB_REF" == "refs/tags/v$VERSION" ]]
+          fi
+          actual=$(gh api "repos/$GITHUB_REPOSITORY/commits/v$VERSION" --jq .sha)
+          [[ "$actual" == "$(git rev-parse HEAD)" && "$actual" == "$GITHUB_SHA" ]]
+          image="ghcr.io/${GITHUB_REPOSITORY,,}-ytmusic-catalog"
+          {
+            echo 'value<<EOF_TAGS'
+            echo "$image:$VERSION"
+            if [[ "$VERSION" != *-* ]]; then
+              echo "$image:${VERSION%.*}"
+              echo "$image:${VERSION%%.*}"
+              echo "$image:latest"
+            fi
+            echo EOF_TAGS
+          } >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ./extras/ytmusic-catalog
+          file: ./extras/ytmusic-catalog/Containerfile
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.tags.outputs.value }}

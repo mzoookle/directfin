@@ -25,6 +25,7 @@ type Config struct {
 	CacheDir                                                                               string
 	Music                                                                                  string
 	Subsonic                                                                               bool
+	InvidiousOrigin, RemoteMusicMode, YTMusicOrigin                                        string
 	Listen, Movies, TV, Username, Password, TokenSecret, ServerID, WebOrigin, MetricsToken string
 	DLNAListen, DLNABase, DLNAInterface, CastBase                                          string
 	DLNANetworks                                                                           []*net.IPNet
@@ -85,6 +86,29 @@ func Load() (Config, error) {
 	c.Subsonic, e = APIEnabled("DIRECTFIN_API_SUBSONIC", false)
 	if e != nil {
 		return c, e
+	}
+	remoteMusic, e := APIEnabled("DIRECTFIN_REMOTE_MUSIC_ENABLED", false)
+	if e != nil {
+		return c, e
+	}
+	if remoteMusic {
+		if !c.Subsonic {
+			return c, errors.New("DIRECTFIN_REMOTE_MUSIC_ENABLED requires DIRECTFIN_API_SUBSONIC")
+		}
+		c.InvidiousOrigin, e = baseURL(os.Getenv("DIRECTFIN_INVIDIOUS_URL"))
+		if e != nil {
+			return c, fmt.Errorf("DIRECTFIN_INVIDIOUS_URL: %w", e)
+		}
+		c.RemoteMusicMode = Env("DIRECTFIN_REMOTE_MUSIC_SEARCH_MODE", "combined")
+		if c.RemoteMusicMode != "combined" && c.RemoteMusicMode != "fallback" {
+			return c, errors.New("DIRECTFIN_REMOTE_MUSIC_SEARCH_MODE must be combined or fallback")
+		}
+		if raw := os.Getenv("DIRECTFIN_YTMUSIC_API_URL"); raw != "" {
+			c.YTMusicOrigin, e = baseURL(raw)
+			if e != nil {
+				return c, fmt.Errorf("DIRECTFIN_YTMUSIC_API_URL: %w", e)
+			}
+		}
 	}
 	c.Emby, e = APIEnabled("DIRECTFIN_API_EMBY", false)
 	if e != nil {

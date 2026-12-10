@@ -3,7 +3,7 @@
 ![Directfin — Less server. More media.](assets/branding/github-social-preview.png)
 
 **Less server. More media.**
-A standalone Go standard-library-only, read-only local movie/TV/music server implementing small Jellyfin-, Emby- and Plex-compatible API subsets. Optional Subsonic music API, LAN-only UPnP AV/DLNA and a small embedded browser with Google Cast sender support. No external metadata, database, FFmpeg, transcoding or STRM. Not affiliated with Jellyfin, Emby, Plex or ARVIO.
+A standalone Go standard-library-only, read-only movie/TV/music server implementing small Jellyfin-, Emby- and Plex-compatible API subsets. Optional Subsonic music API, LAN-only UPnP AV/DLNA, and an embedded browser with Google Cast. Local by default; optional Invidious remote music and a separately deployable YouTube Music metadata catalog add hybrid discovery, artwork, radio and lyrics. No database, FFmpeg, transcoding or STRM. Not affiliated with Jellyfin, Emby, Plex, ARVIO or YouTube.
 
 ## Brand and web experience
 
@@ -31,14 +31,16 @@ The following are approved **design concept boards**, not screenshots of the shi
 | Official Plex apps | Not supported: no Plex account claiming, cloud discovery or account authentication. Do not provide Plex account tokens. |
 | Moonfin (Jellyfin mode) | Login, browsing, playback and artwork confirmed. |
 | VLC (DLNA) | Discovery, movies and TV hierarchy, artwork, playback and seeking confirmed. |
-| Embedded web browser | Login, browsing, search, artwork and MP4 playback confirmed. |
-| Google Cast receivers | Device discovery and receiver connection passed in testing; compatible MP4 playback passed; MP3/FLAC playback, music metadata and receiver album artwork validated. |
+| Embedded web browser | Local video/music and hybrid music search, album browsing, artwork, page-local queues, radio and lyrics validated. |
+| Google Cast receivers | Local movies/TV and MP3/FLAC plus single remote AAC/M4A tracks, metadata, artwork and seeking validated on compatible receivers. |
 | Wholphin (Jellyfin) | Login, browsing, artwork and playback confirmed. |
-| ARVIO (Subsonic) and DSub2000 | Validated browsing, artwork, search, MP3/FLAC playback and seeking. |
-| Substreamer | Connection issue reported; URL handling not yet diagnosed. Backlog. |
+| ARVIO (Subsonic) and DSub2000 | Local music and server-side remote discovery/playback validated; client UI support varies. |
+| Tempus | Local/remote music and Instant Mix (similar songs) validated. |
+| Symfonium | Local library works with correct Web origin; synchronized local-index search does not discover on-demand remote catalog songs. |
+| Substreamer | Connected to previous production Directfin over mobile data; development LAN login did not reach server. v1.2.0 compatibility unverified. |
 | Jellyfin Android TV, other independent clients | Not yet validated. |
 
-No server-side transcoding or remuxing is available. Playback depends on the player's native media-format and codec support. Watch history, resume state and recommendations are not implemented. Report the client/version and sanitized request logs when encountering errors.
+No server-side transcoding or remuxing is available. Playback depends on the player's native media-format and codec support. Persistent watch history, resume state, playlists and queues are not implemented. Optional catalog-based song radio is available; remote results are not in the scanned library. Report the client/version and sanitized request logs when encountering errors.
 
 ## Install
 
@@ -100,6 +102,8 @@ Disclosure of AI Use for some development, branding, and documentation.
 
 - [Installation and upgrades](docs/installation.md) — Docker, Podman, Incus and standalone Linux binaries.
 - [Configuration and deployment](docs/configuration.md) — all environment settings, music, DLNA, Cast and cache options.
+- [Hybrid music guide](docs/remote-music.md) — optional catalog, Invidious, radio, lyrics, network setup and troubleshooting.
+- [Remote music audit](docs/remote-music-audit.md) — scope, limits and release gates.
 - [API testing](docs/api-testing.md) — local compatibility smoke tests.
 - [Security policy](SECURITY.md) and [source/security review](docs/security-audit.md) — deployment trust boundaries and audit findings.
 - [Release engineering](docs/releasing.md) — CI and release process.

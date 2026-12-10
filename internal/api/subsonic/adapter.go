@@ -29,6 +29,7 @@ type Adapter struct {
 	Credentials auth.Credentials
 	Limiter     *auth.Limiter
 	Origin      string
+	Remote      *RemoteMusic
 	ScanStatus  func() (bool, int64)
 }
 
@@ -46,7 +47,7 @@ func xmlNode(enc *xml.Encoder, name string, m M, root bool) error {
 		switch v := m[k].(type) {
 		case M, []M:
 		default:
-			if name == "genre" && k == "value" {
+			if (name == "genre" || name == "lyrics" || name == "line" || name == "versions") && k == "value" {
 				continue
 			}
 			s.Attr = append(s.Attr, xml.Attr{Name: xml.Name{Local: k}, Value: fmt.Sprint(v)})
@@ -55,7 +56,7 @@ func xmlNode(enc *xml.Encoder, name string, m M, root bool) error {
 	if e := enc.EncodeToken(s); e != nil {
 		return e
 	}
-	if name == "genre" && m["value"] != nil {
+	if (name == "genre" || name == "lyrics" || name == "line" || name == "versions") && m["value"] != nil {
 		enc.EncodeToken(xml.CharData(fmt.Sprint(m["value"])))
 	}
 	for _, k := range keys {
@@ -77,7 +78,7 @@ func xmlNode(enc *xml.Encoder, name string, m M, root bool) error {
 func respond(w http.ResponseWriter, q url.Values, body M) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	m := M{"status": "ok", "version": "1.16.1", "type": "directfin", "serverVersion": buildinfo.Version}
+	m := M{"status": "ok", "version": "1.16.1", "type": "directfin", "serverVersion": buildinfo.Version, "openSubsonic": true}
 	for k, v := range body {
 		m[k] = v
 	}
@@ -290,7 +291,8 @@ func (a *Adapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		failure(w, q, 0, "Unsupported response format")
 		return
 	}
-	if !a.authorized(q) {
+	// OpenSubsonic capability discovery is public; all other commands require authentication.
+	if cmd != "getOpenSubsonicExtensions" && !a.authorized(q) {
 		if a.Limiter != nil && !a.Limiter.Allow() {
 			w.Header().Set("Retry-After", "2")
 			http.Error(w, "Too many authentication failures", 429)
@@ -322,7 +324,16 @@ func (a *Adapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "getLicense":
 		result["license"] = M{"valid": true}
 	case "getOpenSubsonicExtensions":
-		result["openSubsonicExtensions"] = empty
+		// JSON extensions use a scalar versions array; XML has repeated version elements.
+		if q.Get("f") == "json" {
+			result["openSubsonicExtensions"] = []M{{"name": "songLyrics", "versions": []int{1}}}
+		} else {
+			result["openSubsonicExtensions"] = []M{{"name": "songLyrics", "versions": []M{{"value": 1}}}}
+		}
+	case "getLyrics":
+		result["lyrics"] = a.legacyLyrics(r.Context(), m, q.Get("artist"), q.Get("title"))
+	case "getLyricsBySongId":
+		result["lyricsList"] = M{"structuredLyrics": a.structuredLyrics(r.Context(), id, m)}
 	case "getMusicFolders":
 		result["musicFolders"] = M{"musicFolder": []M{{"id": 1, "name": "Music"}}}
 	case "getArtists":
@@ -331,15 +342,31 @@ func (a *Adapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		result["indexes"] = M{"lastModified": 0, "ignoredArticles": "", "index": indexes(m)}
 	case "getArtist":
 		ar := m.Artists[id]
+		if ar == nil && IsCatalogArtist(id) && a.Remote.HasCatalog() {
+			v, err := a.catalogArtist(r.Context(), id, m)
+			if err != nil {
+				notFound()
+				return
+			}
+			result["artist"] = v
+			break
+		}
 		if ar == nil {
 			notFound()
 			return
 		}
-		v := artist(ar)
-		v["album"] = list(ar.Albums, album)
-		result["artist"] = v
+		result["artist"] = a.localArtistWithCatalog(r.Context(), ar)
 	case "getAlbum":
 		al := m.Albums[id]
+		if al == nil && IsCatalogAlbum(id) && a.Remote.HasCatalog() {
+			v, err := a.catalogAlbum(r.Context(), id, m)
+			if err != nil {
+				notFound()
+				return
+			}
+			result["album"] = v
+			break
+		}
 		if al == nil {
 			notFound()
 			return
@@ -349,6 +376,15 @@ func (a *Adapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		result["album"] = v
 	case "getSong":
 		t := m.Tracks[id]
+		if remoteID, ok := remoteVideoID(id); t == nil && ok && a.Remote != nil {
+			v, err := a.Remote.getSong(r.Context(), remoteID)
+			if err != nil {
+				failure(w, q, 70, "Remote song unavailable")
+				return
+			}
+			result["song"] = v
+			break
+		}
 		if t == nil {
 			notFound()
 			return
@@ -356,9 +392,24 @@ func (a *Adapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		result["song"] = song(t)
 	case "getMusicDirectory":
 		if ar := m.Artists[id]; ar != nil {
-			result["directory"] = M{"id": ar.ID, "name": ar.Name, "child": list(ar.Albums, album)}
+			v := a.localArtistWithCatalog(r.Context(), ar)
+			result["directory"] = M{"id": ar.ID, "name": ar.Name, "child": v["album"]}
 		} else if al := m.Albums[id]; al != nil {
 			result["directory"] = M{"id": al.ID, "parent": al.ArtistID, "name": al.Name, "child": list(al.Tracks, song)}
+		} else if IsCatalogArtist(id) && a.Remote.HasCatalog() {
+			v, err := a.catalogArtist(r.Context(), id, m)
+			if err != nil {
+				notFound()
+				return
+			}
+			result["directory"] = M{"id": id, "name": v["name"], "child": v["album"]}
+		} else if IsCatalogAlbum(id) && a.Remote.HasCatalog() {
+			v, err := a.catalogAlbum(r.Context(), id, m)
+			if err != nil {
+				notFound()
+				return
+			}
+			result["directory"] = M{"id": id, "name": v["name"], "child": v["song"]}
 		} else {
 			notFound()
 			return
@@ -426,11 +477,19 @@ func (a *Adapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		tr := songs(m)
 		trs := tr[:0]
 		for _, t := range tr {
-			if match(query, t.Title, t.Album, t.Artist) {
+			if match(query, t.Title, t.Album, t.Artist) || (a.Remote != nil && MusicTrackMatches(query, t)) {
 				trs = append(trs, t)
 			}
 		}
-		result["searchResult"+cmd[len(cmd)-1:]] = M{"artist": list(page(ars, num(q, "artistOffset", 0, 1<<30), num(q, "artistCount", 20, 500)), artist), "album": list(page(als, num(q, "albumOffset", 0, 1<<30), num(q, "albumCount", 20, 500)), album), "song": list(page(trs, num(q, "songOffset", 0, 1<<30), num(q, "songCount", 20, 500)), song)}
+		songOffset, songCount := num(q, "songOffset", 0, 1<<30), num(q, "songCount", 20, 500)
+		songResults := list(page(trs, songOffset, songCount), song)
+		if a.Remote.searchAllowed(len(trs), len(songResults), songOffset, songCount) {
+			existing := localMusicKeys(trs)
+			remote := a.Remote.search(r.Context(), strings.TrimSpace(q.Get("query")), existing)
+			songResults = append(songResults, page(remote, max(0, songOffset-len(trs)), songCount-len(songResults))...)
+		}
+		artistResults, albumResults := a.catalogSearchPages(r.Context(), q, ars, als)
+		result["searchResult"+cmd[len(cmd)-1:]] = M{"artist": artistResults, "album": albumResults, "song": songResults}
 	case "getGenres":
 		g := map[string]M{}
 		for _, t := range m.Tracks {
@@ -496,7 +555,7 @@ func (a *Adapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if cmd == "getSimilarSongs2" {
 			key += "2"
 		}
-		result[key] = M{"song": empty}
+		result[key] = M{"song": a.catalogSimilarSongs(r.Context(), id, m, num(q, "count", 20, remoteResultLimit))}
 	case "getTopSongs":
 		result["topSongs"] = M{"song": empty}
 	case "getInternetRadioStations":
@@ -517,6 +576,12 @@ func (a *Adapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		result["scanStatus"] = M{"scanning": scanning, "count": len(m.Tracks)}
 	case "stream", "download":
 		t := m.Tracks[id]
+		if remoteID, ok := remoteVideoID(id); t == nil && ok && a.Remote != nil && cmd == "stream" {
+			if err := a.Remote.stream(w, r, remoteID); err != nil {
+				http.Error(w, "Remote audio unavailable", http.StatusBadGateway)
+			}
+			return
+		}
 		if t == nil {
 			notFound()
 			return
@@ -525,6 +590,18 @@ func (a *Adapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		streaming.Serve(w, r, t.Path)
 		return
 	case "getCoverArt":
+		if (IsCatalogArtist(id) || IsCatalogAlbum(id)) && a.Remote.HasCatalog() && m.Tracks[id] == nil && m.Albums[id] == nil && m.Artists[id] == nil {
+			if err := a.Remote.CoverEntity(w, r, id); err != nil {
+				http.NotFound(w, r)
+			}
+			return
+		}
+		if remoteID, ok := remoteVideoID(id); ok && a.Remote != nil && m.Tracks[id] == nil && m.Albums[id] == nil && m.Artists[id] == nil {
+			if err := a.Remote.cover(w, r, remoteID); err != nil {
+				http.NotFound(w, r)
+			}
+			return
+		}
 		var p string
 		var pic *library.Track
 		if t := m.Tracks[id]; t != nil {
