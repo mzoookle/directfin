@@ -20,10 +20,17 @@ jobs:
         id: tags
         env:
           VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]
-          [[ "$GITHUB_REF" == "refs/tags/v$VERSION" ]]
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            [[ "$GITHUB_REF" == refs/heads/main ]]
+          else
+            [[ "$GITHUB_REF" == "refs/tags/v$VERSION" ]]
+          fi
+          actual=$(gh api "repos/$GITHUB_REPOSITORY/commits/v$VERSION" --jq .sha)
+          [[ "$actual" == "$(git rev-parse HEAD)" && "$actual" == "$GITHUB_SHA" ]]
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
           {
             echo 'value<<EOF_TAGS'
@@ -69,10 +76,17 @@ jobs:
         id: tags
         env:
           VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]
-          [[ "$GITHUB_REF" == "refs/tags/v$VERSION" ]]
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            [[ "$GITHUB_REF" == refs/heads/main ]]
+          else
+            [[ "$GITHUB_REF" == "refs/tags/v$VERSION" ]]
+          fi
+          actual=$(gh api "repos/$GITHUB_REPOSITORY/commits/v$VERSION" --jq .sha)
+          [[ "$actual" == "$(git rev-parse HEAD)" && "$actual" == "$GITHUB_SHA" ]]
           image="ghcr.io/${GITHUB_REPOSITORY,,}-ytmusic-catalog"
           {
             echo 'value<<EOF_TAGS'

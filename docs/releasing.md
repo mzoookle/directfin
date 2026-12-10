@@ -13,7 +13,17 @@ The optional catalog is published as a separate package (`ghcr.io/mzoookle/direc
 
 ## Publish
 
-For a new stable release, replace the example version below with the intended version. For prereleases use `vX.Y.Z-rc.N`. Tag only the reviewed, tested commit on `main`.
+Use an increasing tag such as `v1.2.0` for a stable release or `v1.2.0-rc.1` for a prerelease. Tag only the reviewed, tested commit on `main`. Do not start another release until the current one is complete.
+
+### GitHub Actions (recommended)
+
+After merging the reviewed pull request, open **Actions → Release → Run workflow**, select `main`, enter the intended release tag (including `v`), then run the workflow. The manual entry point must already be merged into the default branch. The workflow validates the tag, runs CI and Security, builds the archives, then creates an annotated tag for the tested commit. If `main` has advanced before tag creation, start a new run for the updated tip. No personal access token or additional secret is required; the artifact job uses the built-in `GITHUB_TOKEN` with `contents: write`. A tag created with this token does not trigger a second push workflow; the current run continues directly.
+
+Keep tag update and deletion restrictions enabled. If tag creation is separately restricted by a ruleset, the Actions token must be permitted to create the tag; do not weaken update or deletion protection or broadly bypass rules. Use the CLI path if policy does not permit automated tag creation. Do not manually publish a release from the Releases page: the workflow owns release creation and assets.
+
+### CLI (alternative)
+
+For a CLI release, replace the example version below with the intended version.
 
 ```sh
 git switch main
@@ -23,7 +33,7 @@ git tag -a v1.0.0 -m "Directfin v1.0.0"
 git push origin v1.0.0
 ```
 
-The tag-triggered workflow runs CI and govulncheck, creates a GitHub release with binaries, matching corresponding-source archive and SHA-256 checksums, then publishes AMD64/ARM64 images to GHCR. Stable tags update exact, minor, major and `latest` image tags; prereleases update only their exact tag. Older stable tags must not be published out of order because aliases would move backward. The GitHub CLI creates a draft and uploads assets before publishing the release, which is compatible with immutable releases. GitHub release and GHCR publication are separate operations; a release may be visible before the image is ready. If only the container job fails, rerun the failed jobs rather than recreating an immutable release.
+Both entry points use the same release pipeline, which runs CI and govulncheck, creates a GitHub release with binaries, matching corresponding-source archive and SHA-256 checksums, then publishes AMD64/ARM64 images to GHCR. Stable tags update exact, minor, major and `latest` image tags; prereleases update only their exact tag. Older stable tags must not be published out of order because aliases would move backward. The GitHub CLI creates a draft and uploads assets before publishing the release, which is compatible with immutable releases. GitHub release and GHCR publication are separate operations; a release may be visible before the image is ready. If only the container job fails, rerun the failed jobs rather than recreating an immutable release. If a manual run fails after creating its tag but before publishing, rerun the failed jobs of the same run; the workflow can reuse only its own annotated tag at the same commit. If a draft or published release already exists after a partial failure, inspect it before retrying; never delete or move an immutable release tag.
 
 ## Verify distribution
 
