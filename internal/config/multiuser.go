@@ -75,12 +75,28 @@ func (c Config) ValidateMultiuser() error {
 	if !c.Jellyfin && !c.Emby && !c.Web {
 		return errors.New("multiuser mode requires Jellyfin, Emby or Web")
 	}
-	if c.Plex || c.DLNA || c.Cast || c.InvidiousOrigin != "" || c.YTMusicOrigin != "" || c.PublicArtwork || c.EmbyPublicUser {
-		return errors.New("multiuser mode does not support Plex, DLNA, Cast, remote music, public artwork or public users yet")
+	if c.Plex || c.DLNA || c.Cast || c.PublicArtwork || c.EmbyPublicUser {
+		return errors.New("multiuser mode does not support Plex, DLNA, Cast, public artwork or public users yet")
+	}
+	if c.InvidiousOrigin != "" || c.YTMusicOrigin != "" {
+		if !c.Subsonic || c.InvidiousOrigin == "" {
+			return errors.New("remote music requires Subsonic and an Invidious origin")
+		}
+		if c.RemoteMusicMode != "combined" && c.RemoteMusicMode != "fallback" {
+			return errors.New("invalid remote music search mode")
+		}
+		for _, origin := range []string{c.InvidiousOrigin, c.YTMusicOrigin} {
+			if origin == "" {
+				continue
+			}
+			if canonical, err := baseURL(origin); err != nil || canonical != origin {
+				return errors.New("invalid remote music provider origin")
+			}
+		}
 	}
 	if c.Subsonic {
 		if !c.Web {
-			return errors.New("multiuser Subsonic authentication preview requires DIRECTFIN_API_WEB=true")
+			return errors.New("multiuser Subsonic requires DIRECTFIN_API_WEB=true for credential management")
 		}
 		key, err := hex.DecodeString(c.SubsonicEncryptionKey)
 		var nonzero byte

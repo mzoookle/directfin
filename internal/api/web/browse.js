@@ -27,6 +27,13 @@ document.querySelectorAll('a[data-play]').forEach(a => a.addEventListener('click
   playMedia(player, a.dataset.play, a.dataset.title);
 }));
 
+// Browser sessions use clean URLs; legacy playback still needs signed links.
+function validQueueAudioURL(url, origin, sessionMode) {
+  return url.origin === origin && !url.username && !url.password && !url.hash &&
+    url.pathname.startsWith('/browse/audio/') &&
+    (sessionMode ? !url.search : url.searchParams.has('grant'));
+}
+
 // Page-local queue only: no stored history, no persistent signed links.
 const queueList = document.getElementById('queue-list');
 const audio = document.getElementById('audio-player');
@@ -63,7 +70,7 @@ if (queueList && audio) {
   function addTrack(button) {
     try {
       const url = new URL(button.dataset.queueUrl, location.origin);
-      if (url.origin !== location.origin || !url.pathname.startsWith('/browse/audio/') || !url.searchParams.has('grant')) throw new Error('Invalid audio URL');
+      if (!validQueueAudioURL(url, location.origin, Boolean(document.getElementById('session-account')))) throw new Error('Invalid audio URL');
       if (queue.length >= 100) { status.textContent = 'Queue limit reached (100 tracks).'; return; }
       queue.push({url: url.href, title: button.dataset.queueTitle}); renderQueue();
     } catch (_) { status.textContent = 'Could not queue this track.'; }

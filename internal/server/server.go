@@ -86,6 +86,9 @@ func newMonitorWithAdapters(c config.Config, store *library.Store, multi *multiu
 	}
 	if c.Multiuser && multi != nil {
 		jf, em, browser, music = multi.jellyfin, multi.emby, multi.browser, multi.music
+		if scanner, ok := music.(interface{ SetScanStatus(func() (bool, int64)) }); ok {
+			scanner.SetScanStatus(func() (bool, int64) { return monitor.MusicScanning.Load(), monitor.MusicLastScan.Load() })
+		}
 	}
 	if !c.Multiuser && c.Plex {
 		px = &plex.Adapter{Store: store, Token: c.PlexToken, ServerID: library.ID(c.ServerID + ":plex"), Origin: c.WebOrigin}

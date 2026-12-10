@@ -41,7 +41,7 @@ func (h *Handler) connections() []connection {
 		{"Jellyfin", h.origin + "/jellyfin", "Username and media password", h.profile.jellyfin},
 		{"Emby", h.origin + "/emby", "Username and media password", h.profile.emby},
 		{"Web", h.origin + "/browse/", "Browser login", true},
-		{Name: "Subsonic / OpenSubsonic", URL: h.origin, Detail: "Music app password or API key (authentication preview only)", Enabled: h.music != nil},
+		{Name: "Subsonic / OpenSubsonic", URL: h.origin, Detail: "Music app password or API key", Enabled: h.music != nil},
 		{Name: "Plex", Detail: "Not yet available in multiuser mode"},
 		{Name: "Chromecast", Detail: "Not yet available in multiuser mode"},
 		{Name: "DLNA", Detail: "Not yet available in multiuser mode"},

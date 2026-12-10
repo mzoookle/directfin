@@ -55,13 +55,18 @@ func buildMultiuserAdapters(c config.Config, lib *library.Store, service *identi
 	}
 	a := &multiuserAdapters{}
 	var musicCredentials *identity.SubsonicCredentials
+	var remote *subsonic.RemoteMusic
 	if c.Subsonic {
 		var err error
 		musicCredentials, err = identity.NewSubsonicCredentials(service, c.SubsonicEncryptionKey)
 		if err != nil {
 			return nil, errors.New("could not initialize multiuser music credentials")
 		}
-		a.music, err = subsonic.NewMultiuserAuthPreview(musicCredentials, c.WebOrigin)
+		remote = subsonic.NewRemoteMusic(c.InvidiousOrigin, c.RemoteMusicMode, c.YTMusicOrigin)
+		if c.InvidiousOrigin != "" && remote == nil {
+			return nil, errors.New("could not initialize remote music provider")
+		}
+		a.music, err = subsonic.NewMultiuserMusic(musicCredentials, lib, c.WebOrigin, remote)
 		if err != nil {
 			return nil, err
 		}
@@ -114,7 +119,7 @@ func buildMultiuserAdapters(c config.Config, lib *library.Store, service *identi
 				return nil, err
 			}
 		}
-		a.browser, err = webapi.NewMultiuserBrowser(lib, h)
+		a.browser, err = webapi.NewMultiuserBrowserWithMusic(lib, h, c.Subsonic, remote)
 		if err != nil {
 			return nil, err
 		}

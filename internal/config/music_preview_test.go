@@ -29,7 +29,18 @@ func TestMultiuserMusicPreviewConfig(t *testing.T) {
 	}
 	c.Cast = false
 	c.InvidiousOrigin = "https://invidious.example.test"
+	c.RemoteMusicMode = "combined"
+	c.YTMusicOrigin = "http://catalog.example.test"
+	if e := c.ValidateMultiuser(); e != nil {
+		t.Fatal("rejected remote music", e)
+	}
+	c.Subsonic = false
 	if e := c.ValidateMultiuser(); e == nil {
-		t.Fatal("allowed remote music")
+		t.Fatal("allowed remote music without Subsonic")
+	}
+	c.Subsonic = true
+	c.InvidiousOrigin = ""
+	if e := c.ValidateMultiuser(); e == nil {
+		t.Fatal("allowed catalog without Invidious")
 	}
 }

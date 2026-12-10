@@ -4,6 +4,7 @@ import (
 	"context"
 	"directfin/internal/auth"
 	"directfin/internal/identity"
+	"directfin/internal/library"
 	"errors"
 	"net/http"
 	"net/url"
@@ -15,13 +16,15 @@ type musicAuthenticator interface {
 	AuthenticateMusic(context.Context, url.Values) (identity.Principal, error)
 }
 
-// Auth preview intentionally exposes only system/account endpoints. No legacy
-// adapter fallback, library, streaming, writes or upstream requests are reachable.
+// Authentication is always performed here. A nil library keeps the isolated
+// authentication preview available for tests; the live server installs a
+// read-only command dispatcher without legacy credentials.
 type multiuserAuthPreview struct {
 	credentials musicAuthenticator
 	origin      string
 	slots       chan struct{}
 	failures    auth.Limiter
+	library     *Adapter
 }
 
 func NewMultiuserAuthPreview(c *identity.SubsonicCredentials, origin string) (http.Handler, error) {
@@ -29,6 +32,23 @@ func NewMultiuserAuthPreview(c *identity.SubsonicCredentials, origin string) (ht
 		return nil, errors.New("music credentials required")
 	}
 	return &multiuserAuthPreview{credentials: c, origin: origin, slots: make(chan struct{}, 16)}, nil
+}
+
+// NewMultiuserMusic shares the immutable index and optional bounded provider.
+// It cannot fall back to shared credentials: only the authenticated command
+// dispatcher is reachable, and the adapter holds no account password/token.
+func NewMultiuserMusic(c *identity.SubsonicCredentials, store *library.Store, origin string, remote *RemoteMusic) (*multiuserAuthPreview, error) {
+	if c == nil || store == nil {
+		return nil, errors.New("music credentials and library required")
+	}
+	return &multiuserAuthPreview{credentials: c, origin: origin, slots: make(chan struct{}, 16), library: &Adapter{Store: store, Remote: remote}}, nil
+}
+
+// SetScanStatus is startup-only, before the monitor starts serving requests.
+func (a *multiuserAuthPreview) SetScanStatus(fn func() (bool, int64)) {
+	if a.library != nil {
+		a.library.ScanStatus = fn
+	}
 }
 
 func (a *multiuserAuthPreview) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -68,24 +88,30 @@ func (a *multiuserAuthPreview) ServeHTTP(w http.ResponseWriter, r *http.Request)
 	}
 	// Public discovery does not authenticate, or expose account information.
 	if cmd == "getOpenSubsonicExtensions" {
+		var versions any = []M{{"value": 1}}
 		if q.Get("f") == "json" {
-			respond(w, q, M{"openSubsonicExtensions": []M{{"name": "apiKeyAuthentication", "versions": []int{1}}}})
-		} else {
-			respond(w, q, M{"openSubsonicExtensions": []M{{"name": "apiKeyAuthentication", "versions": []M{{"value": 1}}}}})
+			versions = []int{1}
 		}
+		extensions := []M{{"name": "apiKeyAuthentication", "versions": versions}}
+		if a.library != nil {
+			extensions = append(extensions, M{"name": "songLyrics", "versions": versions})
+		}
+		respond(w, q, M{"openSubsonicExtensions": extensions})
 		return
 	}
 	select {
 	case a.slots <- struct{}{}:
-		defer func() { <-a.slots }()
 	default:
 		w.Header().Set("Retry-After", "2")
 		http.Error(w, "Authentication temporarily unavailable", 429)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-	defer cancel()
-	p, err := a.credentials.AuthenticateMusic(ctx, q)
+	p, err := func() (identity.Principal, error) {
+		defer func() { <-a.slots }()
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
+		return a.credentials.AuthenticateMusic(ctx, q)
+	}()
 	if err != nil {
 		switch {
 		case errors.Is(err, identity.ErrUnauthorized), errors.Is(err, identity.ErrSubsonicConflict), errors.Is(err, identity.ErrSubsonicKey):
@@ -127,8 +153,16 @@ func (a *multiuserAuthPreview) ServeHTTP(w http.ResponseWriter, r *http.Request)
 			failure(w, q, 50, "User is not authorized for this operation")
 			return
 		}
-		respond(w, q, M{"user": M{"username": p.Username, "adminRole": false, "streamRole": false, "downloadRole": false, "settingsRole": false, "playlistRole": false, "uploadRole": false, "coverArtRole": false, "commentRole": false, "podcastRole": false, "jukeboxRole": false, "shareRole": false, "videoConversionRole": false, "scrobblingEnabled": false}})
+		respond(w, q, M{"user": M{"username": p.Username, "adminRole": false, "streamRole": a.library != nil, "downloadRole": a.library != nil, "settingsRole": false, "playlistRole": false, "uploadRole": false, "coverArtRole": false, "commentRole": false, "podcastRole": false, "jukeboxRole": false, "shareRole": false, "videoConversionRole": false, "scrobblingEnabled": false}})
 	default:
-		failure(w, q, 0, "Music commands are not available in the authentication preview")
+		if a.library == nil || !readOnlyMusicCommand(cmd) {
+			failure(w, q, 0, "Endpoint not implemented")
+			return
+		}
+		// The only reachable library dispatcher is read-only. Remove all raw
+		// authentication data and do not hold a database admission slot while
+		// sending the response. Cancellation remains tied to the client request.
+		clean, params := musicDispatchRequest(r, q)
+		a.library.serveCommands(privateMusicWriter{w}, clean, params, cmd)
 	}
 }

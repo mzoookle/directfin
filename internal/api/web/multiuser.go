@@ -1,27 +1,37 @@
 package web
 
 import (
+	"directfin/internal/api/subsonic"
 	"directfin/internal/api/webauth"
 	"directfin/internal/identity"
 	"directfin/internal/library"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 )
 
 // multiuserBrowser is a separate entry point, not a modification of legacy
 // shared credentials. Only this wrapper creates session-authenticated adapters.
 type multiuserBrowser struct {
-	store *library.Store
-	auth  *webauth.Handler
+	store  *library.Store
+	auth   *webauth.Handler
+	music  bool
+	remote *subsonic.RemoteMusic
 }
 
 func NewMultiuserBrowser(store *library.Store, auth *webauth.Handler) (http.Handler, error) {
-	if store == nil || auth == nil {
+	return NewMultiuserBrowserWithMusic(store, auth, false, nil)
+}
+
+// NewMultiuserBrowserWithMusic shares the same immutable index and bounded
+// remote provider as Subsonic. No application credentials are needed in a browser.
+func NewMultiuserBrowserWithMusic(store *library.Store, auth *webauth.Handler, music bool, remote *subsonic.RemoteMusic) (http.Handler, error) {
+	if store == nil || auth == nil || (!music && remote != nil) {
 		return nil, errors.New("multiuser browser requires a library and web authentication")
 	}
 	auth.EnableLibraryLanding()
-	return &multiuserBrowser{store: store, auth: auth}, nil
+	return &multiuserBrowser{store: store, auth: auth, music: music, remote: remote}, nil
 }
 
 func (b *multiuserBrowser) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -41,8 +51,9 @@ func (b *multiuserBrowser) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		(&Adapter{Store: b.store}).ServeHTTP(w, r)
 		return
 	}
-	page := p == "/browse" || p == "/browse/"
-	if !page && !strings.HasPrefix(p, "/browse/art/") && !strings.HasPrefix(p, "/browse/media/") {
+	musicRoute := b.music && (p == "/browse/music" || strings.HasPrefix(p, "/browse/audio/") || strings.HasPrefix(p, "/browse/music-art/"))
+	page := p == "/browse" || p == "/browse/" || (musicRoute && p == "/browse/music" && r.URL.Query().Get("kind") != "lyrics")
+	if !page && !musicRoute && !strings.HasPrefix(p, "/browse/art/") && !strings.HasPrefix(p, "/browse/media/") {
 		http.NotFound(w, r)
 		return
 	}
@@ -53,8 +64,13 @@ func (b *multiuserBrowser) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	// A legacy signed URL is not an authentication mechanism here, even when
 	// paired with a cookie. The browser generates clean same-origin URLs.
-	for k := range r.URL.Query() {
-		if strings.EqualFold(k, "grant") || strings.EqualFold(k, "api_key") {
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		http.Error(w, "Invalid parameters", http.StatusBadRequest)
+		return
+	}
+	for k := range q {
+		if strings.EqualFold(k, "grant") || strings.EqualFold(k, "api_key") || strings.EqualFold(k, "apiKey") {
 			http.Error(w, "Unauthorized", http.StatusUnauthorized)
 			return
 		}
@@ -76,7 +92,26 @@ func (b *multiuserBrowser) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
-	// No legacy password/token, music, remote music, Cast or public artwork is
-	// copied. Every new request (including a seek) must pass ResolveRequest again.
-	(&Adapter{Store: b.store, sessionUser: principal.Username}).ServeHTTP(w, r)
+	// No legacy credentials, Cast or public artwork are copied. Every request
+	// (including a seek) must resolve the browser session again. Do not pass
+	// incoming account headers into the library/provider dispatcher.
+	clean := r.Clone(r.Context())
+	for _, key := range []string{"Cookie", "Authorization", "X-Emby-Token", "X-MediaBrowser-Token", "X-Emby-Authorization", "Referer"} {
+		clean.Header.Del(key)
+	}
+	(&Adapter{Store: b.store, sessionUser: principal.Username, Music: b.music, Remote: b.remote}).ServeHTTP(privateBrowserWriter{w}, clean)
 }
+
+// Media helpers may replace Cache-Control for artwork. Force no-store at the
+// response boundary, without changing single-user cache behavior.
+type privateBrowserWriter struct{ http.ResponseWriter }
+
+func (w privateBrowserWriter) WriteHeader(code int) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.ResponseWriter.WriteHeader(code)
+}
+func (w privateBrowserWriter) Write(p []byte) (int, error) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	return w.ResponseWriter.Write(p)
+}
+func (w privateBrowserWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
