@@ -2,6 +2,7 @@ package mediabrowser
 
 import (
 	"directfin/internal/auth"
+	"directfin/internal/identity"
 	"directfin/internal/library"
 	"directfin/internal/streaming"
 	"encoding/json"
@@ -28,6 +29,8 @@ type Adapter struct {
 	Credentials               auth.Credentials
 	Origin                    string
 	Limiter                   auth.Limiter
+	multiuser                 *identity.Service
+	tokenOnly                 bool
 }
 
 func num(s string) int { n, _ := strconv.Atoi(s); return n }
@@ -345,6 +348,10 @@ func (s *Adapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := strings.Trim(r.URL.Path, "/")
+	if s.multiuser != nil {
+		s.serveMultiuser(w, r, p)
+		return
+	}
 
 	// This API-only server does not host the upstream web applications.
 	// Report missing public frontend assets as such, not as an auth failure.
@@ -438,8 +445,11 @@ func (s *Adapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	signedSource := s.signedSourceForStream(r, p)
-	if !s.Credentials.ValidToken(token) && !s.validStreamGrant(r, p, token) && !(token == "" && signedSource != "") {
+	var signedSource string
+	if !s.tokenOnly {
+		signedSource = s.signedSourceForStream(r, p)
+	}
+	if !s.Credentials.ValidToken(token) && (s.tokenOnly || (!s.validStreamGrant(r, p, token) && !(token == "" && signedSource != ""))) {
 		if s.Debug {
 			slog.Debug("request authorization rejected", "protocol", s.info()["ProductName"], "reason", "missing_or_invalid_token", "token_source", carrier, "media_source_present", query(r, "MediaSourceId") != "", "signed_source_present", strings.HasPrefix(query(r, "MediaSourceId"), "dfsrc1."), "play_session_present", query(r, "PlaySessionId") != "", "static_present", query(r, "Static") != "", "device_id_present", query(r, "DeviceId") != "")
 		}
@@ -586,6 +596,12 @@ func (s *Adapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if len(a) == 3 && eq(a[2], "PlaybackInfo") {
 				sources := s.sources(i)
 				w.Header().Set("Cache-Control", "no-store")
+				if s.tokenOnly {
+					// Phase 2b requires a user token on the actual stream request.
+					// Revocable playback grants are implemented separately in Phase 2c.
+					write(w, M{"MediaSources": sources, "PlaySessionId": i.ID})
+					return
+				}
 				for _, source := range sources {
 					grant := s.Credentials.StreamGrantFor(s.streamProtocol(), i.ID, source["Id"].(string), time.Now().Add(12*time.Hour))
 					source["DirectStreamUrl"] = source["DirectStreamUrl"].(string) + "&api_key=" + url.QueryEscape(grant)
