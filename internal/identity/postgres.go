@@ -57,7 +57,7 @@ func migratePostgres(ctx context.Context, db *sql.DB) error {
 	if err = tx.QueryRowContext(ctx, `SELECT version FROM directfin_identity_schema WHERE singleton`).Scan(&version); err != nil {
 		return err
 	}
-	if version != 1 && version != 2 && version != 3 {
+	if version != 1 && version != 2 && version != 3 && version != 4 {
 		return fmt.Errorf("unsupported identity schema")
 	}
 	if _, err = tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS directfin_identity_users (
@@ -80,6 +80,17 @@ func migratePostgres(ctx context.Context, db *sql.DB) error {
 			return err
 		}
 		if _, err = tx.ExecContext(ctx, `UPDATE directfin_identity_schema SET version=3 WHERE singleton`); err != nil {
+			return err
+		}
+	}
+	if version < 4 {
+		if _, err = tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS directfin_identity_oidc (
+ issuer text COLLATE "C" NOT NULL, subject text COLLATE "C" NOT NULL,
+ user_id text NOT NULL UNIQUE REFERENCES directfin_identity_users(id) ON DELETE CASCADE,
+ PRIMARY KEY(issuer,subject))`); err != nil {
+			return err
+		}
+		if _, err = tx.ExecContext(ctx, `UPDATE directfin_identity_schema SET version=4 WHERE singleton`); err != nil {
 			return err
 		}
 	}

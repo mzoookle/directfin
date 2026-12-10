@@ -134,6 +134,17 @@ func (s *Service) Login(ctx context.Context, protocol, username, password string
 	if err := ctx.Err(); err != nil {
 		return Principal{}, "", err
 	}
+	return s.issueSession(ctx, protocol, u)
+}
+
+// issueSession is private: callers must authenticate the account first.
+func (s *Service) issueSession(ctx context.Context, protocol string, u User) (Principal, string, error) {
+	if !validProtocol(protocol) || u.Disabled {
+		return Principal{}, "", ErrUnauthorized
+	}
+	if err := ctx.Err(); err != nil {
+		return Principal{}, "", err
+	}
 	var secret [32]byte
 	if _, err := rand.Read(secret[:]); err != nil {
 		return Principal{}, "", err

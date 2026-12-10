@@ -32,8 +32,12 @@ type backend interface {
 }
 
 type Handler struct {
-	service backend
-	origin  string
+	service             backend
+	origin              string
+	oidc                *OIDCFlow
+	oidcLogin           oidcLogin
+	localDisabled       bool
+	authorizationOrigin string
 }
 
 // New requires a configured external HTTPS origin, not Host or forwarding headers.
@@ -125,12 +129,20 @@ func (h *Handler) form(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
-var screen = template.Must(template.New("auth").Parse(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Directfin · Account</title></head><body><main><h1>Directfin</h1>{{if .User}}<h2>Signed in</h2><p>{{.User}}</p><form method="post" action="/browse/auth/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">Sign out</button></form>{{else}}<h2>Sign in</h2>{{if .Error}}<p role="alert">{{.Error}}</p>{{end}}<form method="post" action="/browse/auth/login"><input type="hidden" name="csrf" value="{{.CSRF}}"><label>Username <input name="username" required maxlength="64" autocomplete="username"></label><label>Password <input type="password" name="password" required maxlength="1024" autocomplete="current-password"></label><button type="submit">Sign in</button></form>{{end}}</main></body></html>`))
+var screen = template.Must(template.New("auth").Parse(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Directfin · Account</title></head><body><main><h1>Directfin</h1>{{if .User}}<h2>Signed in</h2><p>{{.User}}</p><form method="post" action="/browse/auth/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">Sign out</button></form>{{else}}<h2>Sign in</h2>{{if .Error}}<p role="alert">{{.Error}}</p>{{end}}{{if .Local}}<form method="post" action="/browse/auth/login"><input type="hidden" name="csrf" value="{{.CSRF}}"><label>Username <input name="username" required maxlength="64" autocomplete="username"></label><label>Password <input type="password" name="password" required maxlength="1024" autocomplete="current-password"></label><button type="submit">Sign in</button></form>{{end}}{{if .SSO}}<form method="post" action="/browse/auth/oidc/start"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">Sign in with SSO</button></form>{{end}}{{end}}</main></body></html>`))
 
-func render(w http.ResponseWriter, status int, nonce, user, message string) {
+func (h *Handler) render(w http.ResponseWriter, status int, nonce, user, message string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if user == "" && h.authorizationOrigin != "" {
+		// Permit only the configured IdP origin as a form redirect target.
+		// Some browsers apply form-action to the resulting 303 navigation.
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; form-action 'self' "+h.authorizationOrigin+"; frame-ancestors 'none'; base-uri 'none'")
+	}
 	w.WriteHeader(status)
-	_ = screen.Execute(w, struct{ CSRF, User, Error string }{nonce, user, message})
+	_ = screen.Execute(w, struct {
+		CSRF, User, Error string
+		Local, SSO        bool
+	}{nonce, user, message, !h.localDisabled, h.oidc != nil})
 }
 func authError(w http.ResponseWriter, err error) {
 	switch {
@@ -150,6 +162,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 	switch r.URL.Path {
+	case oidcStartPath, oidcCallbackPath:
+		if h.oidc == nil {
+			http.NotFound(w, r)
+			return
+		}
+		h.serveOIDC(w, r)
 	case loginPath:
 		switch r.Method {
 		case http.MethodGet:
@@ -165,8 +183,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				authError(w, err)
 				return
 			}
-			render(w, http.StatusOK, nonce, "", "")
+			h.render(w, http.StatusOK, nonce, "", "")
 		case http.MethodPost:
+			if h.localDisabled {
+				http.Error(w, "Local web login disabled", http.StatusForbidden)
+				return
+			}
 			if !h.form(w, r) {
 				return
 			}
@@ -184,7 +206,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			_, token, err := h.service.Login(r.Context(), "web", users[0], passwords[0])
 			if errors.Is(err, identity.ErrUnauthorized) {
-				render(w, http.StatusUnauthorized, uniqueCookie(r, csrfCookie), "", "Invalid username or password")
+				h.render(w, http.StatusUnauthorized, uniqueCookie(r, csrfCookie), "", "Invalid username or password")
 				return
 			}
 			if err != nil {
@@ -193,6 +215,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			cookie(w, sessionCookie, token, identity.WebSessionTTL)
 			clearCookie(w, csrfCookie) // rotate nonce after successful authentication
+			h.cancelOIDC(w, r)
 			http.Redirect(w, r, sessionPath, http.StatusSeeOther)
 		default:
 			w.Header().Set("Allow", "GET, POST")
@@ -219,7 +242,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			authError(w, err)
 			return
 		}
-		render(w, http.StatusOK, nonce, p.Username, "")
+		h.render(w, http.StatusOK, nonce, p.Username, "")
 	case logoutPath:
 		if r.Method != http.MethodPost {
 			w.Header().Set("Allow", "POST")
@@ -242,6 +265,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		clearCookie(w, sessionCookie)
 		clearCookie(w, csrfCookie)
+		h.cancelOIDC(w, r)
 		http.Redirect(w, r, loginPath, http.StatusSeeOther)
 	default:
 		http.NotFound(w, r)

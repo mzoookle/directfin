@@ -73,7 +73,7 @@ func buildMultiuserAdapters(c config.Config, lib *library.Store, service *identi
 // bbolt requires the server to be stopped; the same command works with PostgreSQL.
 func userCommand(args []string, in io.Reader) error {
 	if !validUserCommand(args) {
-		return errors.New("usage: directfin user create USER member|admin; directfin user passwd|disable|enable USER (password on stdin)")
+		return errors.New("usage: directfin user create USER member|admin; directfin user passwd|disable|enable USER (password on stdin); directfin user link-oidc USER ISSUER SUBJECT")
 	}
 	c, err := config.Load()
 	if err != nil {
@@ -94,6 +94,9 @@ func userCommand(args []string, in io.Reader) error {
 }
 
 func validUserCommand(args []string) bool {
+	if len(args) == 4 {
+		return args[0] == "link-oidc"
+	}
 	if len(args) == 3 {
 		return args[0] == "create" && (args[2] == "member" || args[2] == "admin")
 	}
@@ -132,6 +135,22 @@ func applyUserCommand(ctx context.Context, db identity.Store, args []string, in 
 	u, err := db.ByUsername(ctx, args[1])
 	if err != nil {
 		return errors.New("account lookup failed")
+	}
+	if args[0] == "link-oidc" {
+		store, ok := db.(identity.OIDCStore)
+		if !ok {
+			return errors.New("OIDC identity storage unavailable")
+		}
+		if err := store.LinkOIDCUser(ctx, identity.OIDCKey{Issuer: args[2], Subject: args[3]}, u.ID); err != nil {
+			if errors.Is(err, identity.ErrConflict) {
+				return errors.New("OIDC identity or account is already linked")
+			}
+			if errors.Is(err, identity.ErrInvalid) {
+				return errors.New("invalid OIDC issuer or subject")
+			}
+			return errors.New("OIDC link failed")
+		}
+		return nil
 	}
 	switch args[0] {
 	case "passwd":

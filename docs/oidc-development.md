@@ -30,3 +30,5 @@ node --test tests/*.test.cjs
 ```
 
 `TestOIDCFlow` exercises CSRF, cookies, state consumption, expiration, replay, concurrent callbacks and issuer mix-up rejection using a mock provider. `TestOIDCPendingLimit` checks bounded transaction storage. `TestOIDCProviderVerification` uses a local TLS server as an identity provider, real RSA-signed JWTs, OIDC discovery/JWKS and token exchange with the actual libraries. It tests valid identity claims, PKCE and rejection of invalid signatures, issuer, audience, nonce, expiry, authorized party, subject, issued-at and access-token hash. These do not need a live Keycloak instance. Keep the disposable PostgreSQL test DSN set for the existing backend regression tests. No changes to deployment configuration are needed until live integration.
+
+Phase 3c extends this flow with account provisioning and browser sessions; see [OIDC provisioning](oidc-provisioning-development.md). The server still does not mount it.

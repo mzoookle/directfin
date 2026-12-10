@@ -63,6 +63,17 @@ func multiuserStartupContract(t *testing.T, c config.Config) {
 	if err != nil || u.Role != identity.RoleMember {
 		t.Fatal("account creation failed")
 	}
+	issuer, subject := "https://idp.example.test/realms/directfin", "subject-"+u.ID
+	if err = applyUserCommand(ctx, db, []string{"link-oidc", name, issuer, subject}, strings.NewReader("")); err != nil {
+		t.Fatal(err)
+	}
+	linked, err := db.(identity.OIDCStore).ByOIDC(ctx, identity.OIDCKey{Issuer: issuer, Subject: subject})
+	if err != nil || linked.ID != u.ID || linked.PasswordHash != u.PasswordHash || linked.Revision != u.Revision {
+		t.Fatal("link changed existing account")
+	}
+	if err = applyUserCommand(ctx, db, []string{"link-oidc", name, issuer, subject + "-other"}, strings.NewReader("")); err == nil {
+		t.Fatal("relink accepted")
+	}
 	if err = db.Close(); err != nil {
 		t.Fatal(err)
 	}
