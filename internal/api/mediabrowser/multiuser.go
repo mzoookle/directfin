@@ -68,6 +68,9 @@ func (s *Adapter) serveMultiuser(w http.ResponseWriter, r *http.Request, path st
 		return
 	}
 	token, _ := requestToken(r)
+	if s.playbackGrants != nil && s.servePlaybackGrant(w, r, path, token) {
+		return
+	}
 	p, err := s.multiuser.Resolve(r.Context(), protocol, token)
 	if err != nil {
 		multiuserError(w, err)
@@ -100,7 +103,14 @@ func (s *Adapter) serveMultiuser(w http.ResponseWriter, r *http.Request, path st
 	}
 	// The fresh adapter carries only the verified principal and this request's
 	// bearer token. It never mutates the base adapter or shares user state.
-	s.forPrincipal(p, token).ServeHTTP(w, r)
+	a := s.forPrincipal(p, token)
+	if s.playbackGrants != nil {
+		a.issuePlaybackGrant = func(item, source string) (string, error) {
+			return s.playbackGrants.Issue(r.Context(), protocol, token, item, source)
+		}
+		a.SignedSourceIDs = s.SignedSourceIDs
+	}
+	a.ServeHTTP(w, r)
 }
 
 func multiuserError(w http.ResponseWriter, err error) {

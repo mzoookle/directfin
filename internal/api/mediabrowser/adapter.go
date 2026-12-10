@@ -31,6 +31,8 @@ type Adapter struct {
 	Limiter                   auth.Limiter
 	multiuser                 *identity.Service
 	tokenOnly                 bool
+	playbackGrants            *identity.PlaybackGrants
+	issuePlaybackGrant        func(item, source string) (string, error)
 }
 
 func num(s string) int { n, _ := strconv.Atoi(s); return n }
@@ -597,8 +599,23 @@ func (s *Adapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				sources := s.sources(i)
 				w.Header().Set("Cache-Control", "no-store")
 				if s.tokenOnly {
-					// Phase 2b requires a user token on the actual stream request.
-					// Revocable playback grants are implemented separately in Phase 2c.
+					if s.issuePlaybackGrant != nil {
+						for _, source := range sources {
+							sid := source["Id"].(string)
+							grant, err := s.issuePlaybackGrant(i.ID, sid)
+							if err != nil {
+								multiuserError(w, err)
+								return
+							}
+							source["DirectStreamUrl"] = source["DirectStreamUrl"].(string) + "&api_key=" + url.QueryEscape(grant)
+							if s.SignedSourceIDs && s.streamProtocol() == "jellyfin" {
+								source["Id"] = "dfsrc2." + sid + "." + grant
+							}
+							if s.ProductName == "Emby Server" {
+								source["AddApiKeyToDirectStreamUrl"] = false
+							}
+						}
+					}
 					write(w, M{"MediaSources": sources, "PlaySessionId": i.ID})
 					return
 				}

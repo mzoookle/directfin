@@ -158,6 +158,11 @@ func (s *Service) Resolve(ctx context.Context, protocol, token string) (Principa
 	if !ok || !validProtocol(protocol) {
 		return Principal{}, ErrUnauthorized
 	}
+	return s.resolveSession(ctx, protocol, id, digest)
+}
+
+// resolveSession is also used by signed playback grants after signature validation.
+func (s *Service) resolveSession(ctx context.Context, protocol, id, digest string) (Principal, error) {
 	rec, err := s.store.BySession(ctx, id, digest)
 	if errors.Is(err, ErrNotFound) {
 		return Principal{}, ErrUnauthorized

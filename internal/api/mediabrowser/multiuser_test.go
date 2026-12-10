@@ -208,7 +208,71 @@ func multiuserContract(t *testing.T, db identity.Store) {
 		}
 		call(pair.h, "GET", stream+"&api_key="+url.QueryEscape(pair.token), "", "", 200)
 	}
+	// Phase 2c grant-enabled adapters use the same database and session service.
+	const grantSecret = "a dedicated test-only signing secret for playback grants"
+	gj, err := NewMultiuserAdapterWithGrants(base, svc, grantSecret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ge, err := NewMultiuserAdapterWithGrants(&Adapter{Store: lib, Credentials: legacy, ProductName: "Emby Server"}, svc, grantSecret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewMultiuserAdapterWithGrants(base, svc, "short"); err == nil {
+		t.Fatal("weak grant secret accepted")
+	}
+	stream := "/Videos/" + id + "/stream?MediaSourceId=" + source
+	grantInfo := func(h *Adapter, token string) (string, string) {
+		t.Helper()
+		w := call(h, "POST", "/Items/"+id+"/PlaybackInfo", token, "{}", 200)
+		var info struct {
+			MediaSources []struct{ ID, DirectStreamUrl string }
+		}
+		if json.Unmarshal(w.Body.Bytes(), &info) != nil || len(info.MediaSources) != 1 || strings.Contains(w.Body.String(), token) {
+			t.Fatal("invalid grant playback info")
+		}
+		u, err := url.Parse(info.MediaSources[0].DirectStreamUrl)
+		if err != nil || !strings.HasPrefix(u.Query().Get("api_key"), "df3.") || u.Query().Get("MediaSourceId") != source {
+			t.Fatal("missing scoped playback URL")
+		}
+		return u.Query().Get("api_key"), info.MediaSources[0].ID
+	}
+	ag, signed := grantInfo(gj, at)
+	a2g, _ := grantInfo(gj, at2)
+	bg, _ := grantInfo(gj, bt)
+	eg, _ := grantInfo(ge, et)
+	grantURL := func(g string) string { return stream + "&api_key=" + url.QueryEscape(g) }
+	signedURL := "/Videos/" + id + "/stream?MediaSourceId=" + url.QueryEscape(signed)
+	if !strings.HasPrefix(signed, "dfsrc2."+source+".") {
+		t.Fatal("missing signed source")
+	}
+	call(gj, "GET", grantURL(ag), "", "", 200)
+	call(gj, "HEAD", grantURL(ag), "", "", 200)
+	call(gj, "GET", signedURL, "", "", 200)
+	call(gj, "GET", signedURL, at, "", 200)
+	call(gj, "GET", signedURL, bt, "", 403)
+	call(ge, "GET", grantURL(eg), "", "", 200)
+	call(ge, "GET", grantURL(ag), "", "", 401)
+	call(gj, "GET", grantURL(eg), "", "", 401)
+	call(gj, "GET", "/Items?api_key="+url.QueryEscape(ag), "", "", 401)
+	call(gj, "GET", "/Items/"+id+"/Images/Primary?api_key="+url.QueryEscape(ag), "", "", 401)
+	call(gj, "POST", grantURL(ag), "", "", 401)
+	call(gj, "GET", grantURL(ag)+"&UserId="+bob.ID, "", "", 403)
+	call(gj, "GET", grantURL(ag)+"&mediasourceid="+source, "", "", 401)
+	call(gj, "GET", strings.Replace(grantURL(ag), id, library.ID("another item"), 1), "", "", 401)
+	call(gj, "GET", strings.Replace(grantURL(ag), source, library.ID("another source"), 1), "", "", 401)
+	call(gj, "GET", grantURL(ag)+"0", "", "", 401)
+	rangeRequest := httptest.NewRequest("GET", grantURL(ag), nil)
+	rangeRequest.Header.Set("Range", "bytes=2-4")
+	rangeResponse := httptest.NewRecorder()
+	gj.ServeHTTP(rangeResponse, rangeRequest)
+	if rangeResponse.Code != 206 || rangeResponse.Body.String() != "234" {
+		t.Fatal("grant range request failed")
+	}
 	call(jf, "POST", "/Sessions/Logout", at, "", 204)
+	call(gj, "GET", grantURL(ag), "", "", 401)
+	call(gj, "GET", signedURL, "", "", 401)
+	call(gj, "GET", grantURL(a2g), "", "", 200)
 	call(jf, "GET", "/Users/Me", at, "", 401)
 	call(jf, "GET", "/Users/Me", at2, "", 200)
 	call(em, "GET", "/Users/Me", et, "", 200)
@@ -217,6 +281,7 @@ func multiuserContract(t *testing.T, db identity.Store) {
 		t.Fatal(err)
 	}
 	call(jf, "GET", "/Users/Me", bt, "", 401)
+	call(gj, "GET", grantURL(bg), "", "", 401)
 	alice.PasswordHash, err = identity.HashPassword("changed test media password")
 	if err != nil {
 		t.Fatal(err)
@@ -226,11 +291,14 @@ func multiuserContract(t *testing.T, db identity.Store) {
 	}
 	call(jf, "GET", "/Users/Me", at2, "", 401)
 	call(em, "GET", "/Users/Me", et, "", 401)
+	call(gj, "GET", grantURL(a2g), "", "", 401)
+	call(ge, "GET", grantURL(eg), "", "", 401)
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
 	closed = true
 	call(jf, "GET", "/Items", at2, "", 503)
+	call(gj, "GET", grantURL(a2g), "", "", 503)
 	// The shared adapter remains unchanged and cannot be mutated by requests.
 	if base.Credentials != legacy || !base.PublicArtwork || !base.PublicUser || !base.SignedSourceIDs {
 		t.Fatal("legacy adapter mutated")
