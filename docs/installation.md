@@ -1,6 +1,6 @@
 # Installation and upgrades
 
-Directfin serves original local media files on Linux (AMD64 or ARM64). It does not transcode, remux, fetch metadata or include the official Jellyfin/Emby/Plex web interfaces. See the [client compatibility table](../README.md#client-compatibility--read-before-connecting) before choosing an adapter.
+Directfin serves original local media files on Linux (AMD64 or ARM64). It does not transcode, remux or include the official Jellyfin/Emby/Plex web interfaces. Optional hybrid music adds on-demand remote metadata and audio, without changing local playback. See the [client compatibility table](../README.md#client-compatibility--read-before-connecting) before choosing an adapter.
 
 ## Docker Compose (recommended)
 
@@ -34,6 +34,10 @@ The example publishes port 8096 on all host interfaces. Restrict access with a f
 ### Optional music and cache
 
 Set `DIRECTFIN_API_SUBSONIC=true` in `.env` and uncomment/change the music bind mount in Compose. For an optional persistent metadata cache, create a dedicated directory outside all media roots, writable by the mapped container UID/GID 65532, set `DIRECTFIN_CACHE_DIR=/cache` and uncomment/change its bind mount. Media remains read-only. The cache can contain private paths and tags. With Web or video adapters enabled, retain the video mounts; for Subsonic-only use, disable Jellyfin and other video adapters. See [music configuration](configuration.md#music) for the details.
+
+### Optional hybrid music
+
+Use the [remote music guide](remote-music.md) to configure an existing Invidious instance and optionally the separate catalog image. Match exact image releases, enable the catalog profile only when desired, and choose the catalog URL appropriate for bridge or host networking. For rollback, restore both previous image references/configuration and stop the optional service if unused.
 
 ### Additional interfaces
 

@@ -63,10 +63,8 @@ services:
   ytmusic-catalog:
     profiles: [ytmusic]
     container_name: directfin-ytmusic-catalog
-    build:
-      context: ./extras/ytmusic-catalog
-      dockerfile: Containerfile
-    image: directfin-ytmusic-catalog:local
+    # For local builds set DIRECTFIN_YTMUSIC_IMAGE=directfin-ytmusic-catalog:local.
+    image: ${DIRECTFIN_YTMUSIC_IMAGE:-ghcr.io/mzoookle/directfin-ytmusic-catalog:latest}
     restart: unless-stopped
     # For Directfin with network_mode: host only: uncomment this loopback
     # mapping and set DIRECTFIN_YTMUSIC_API_URL=http://127.0.0.1:8080.

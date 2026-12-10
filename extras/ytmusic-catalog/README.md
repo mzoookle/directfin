@@ -2,7 +2,7 @@
 
 This is an optional, standalone, metadata-only HTTP adapter for `ytmusicapi`. It is not required by Directfin and does not provide audio or accept Google credentials. The example Compose file includes an opt-in `ytmusic` profile; independent deployments remain supported. Deploy it on a private network reachable only by trusted clients. It uses an unofficial upstream API; availability and accuracy are not guaranteed. Invidious remains responsible for authorization-compatible audio delivery.
 
-Build it separately:
+After publication, use the matching `ghcr.io/mzoookle/directfin-ytmusic-catalog:1.2.0` image (or exact matching release/digest). Alternatively build it separately from this directory:
 
 ```sh
 docker build -f Containerfile -t directfin-ytmusic-catalog:local .
@@ -19,7 +19,7 @@ For Incus/Buildah, build the Containerfile with your normal tooling and attach t
 
 Contract: `GET /v1/search?q=...&limit=30` returns `{"songs":[{"videoId":"abcdefghijk","title":"Song","artist":"Artist","album":"Album","durationSeconds":120}]}`. `GET /healthz` checks only the process, not the upstream. It accepts a maximum 200-byte query and 30 songs, filters unavailable/malformed entries, limits active connections to eight, and returns a sanitized error for upstream failures. Logs do not include queries. Directfin has its own request deadline and fallback.
 
-Test locally with `python -m unittest -v` (uses mocks; no upstream dependency needed). Run a real search on your private network using `curlimages/curl` or any HTTP client. The actual ytmusicapi dependency installation, image build and upstream search must be verified in your environment. Review and update the base image and dependencies before publishing or production deployment. The service is not a hardened public web server.
+Test locally with `python -m unittest -v` (mocked upstream; no Google credentials needed). Release CI builds the actual sidecar container, runs mock tests and checks installed Python dependency consistency. Maintainers separately scan both published architectures for OS and Python package vulnerabilities. Run a real search on your private network using `curlimages/curl` or any HTTP client. The actual ytmusicapi dependency installation, image build and upstream search must be verified in your environment. Review and update the base image and dependencies before publishing or production deployment. The service is not a hardened public web server.
 
 ### Artist and album contract
 

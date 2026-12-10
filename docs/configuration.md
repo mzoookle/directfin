@@ -22,6 +22,10 @@ Directfin runs as one read-only local media process on Linux. Use a supported Go
 | `DIRECTFIN_API_EMBY` | `false` | Emby adapter |
 | `DIRECTFIN_API_PLEX` | `false` | Experimental Plex adapter |
 | `DIRECTFIN_API_SUBSONIC` | `false` | Subsonic music adapter |
+| `DIRECTFIN_REMOTE_MUSIC_ENABLED` | `false` | Optional remote music; requires Subsonic |
+| `DIRECTFIN_INVIDIOUS_URL` | unset | Required HTTP(S) Invidious origin when remote music enabled |
+| `DIRECTFIN_REMOTE_MUSIC_SEARCH_MODE` | `combined` | Local first, or `fallback` when no local matches |
+| `DIRECTFIN_YTMUSIC_API_URL` | unset | Optional trusted catalog HTTP(S) origin |
 | `DIRECTFIN_API_DLNA` | `false` | LAN-only UPnP AV / DLNA |
 | `DIRECTFIN_API_WEB` | `false` | Built-in authenticated browser |
 | `DIRECTFIN_API_CAST` | `false` | Optional Google Cast controller; requires Web |
@@ -64,7 +68,11 @@ volumes:
 
 This is an excerpt to merge into the Compose example, not a full deployment. Keep existing video mounts if Web or other video adapters are enabled. Create the cache directory privately and grant the container's UID/GID 65532 access (account for Incus UID mapping). Use one cache directory per Directfin instance. Cache records contain private local paths and tags, not audio or image blobs or credentials. The versioned JSON file is optional, limited to 256 MiB and atomically replaced; a missing/corrupt/incompatible/unwritable cache falls back to a normal scan. Stop Directfin before deleting the cache. Path, size and modification time determine tag reuse: edits that preserve those values may need cache deletion and restart. Media stays read-only. Do not place the cache inside any media root.
 
-Recommended layout: `Artist/Album/01 - Track.flac`, optionally `CD1/` and `CD2/` subfolders. Local cover images take precedence over embedded MP3/FLAC art. MP3/FLAC tags, disc/track ordering, compilation tags, sample rate/channel count and FLAC bit depth are supported where available. Other supported audio file extensions use folder/filename metadata. No audio decoding, transcoding, external lookups, persistent playlists, favorites or queue state. Requested cover resizing is not implemented. Embedded art is served as original bounded image bytes (maximum 16 MiB).
+Recommended layout: `Artist/Album/01 - Track.flac`, optionally `CD1/` and `CD2/` subfolders. Local cover images take precedence over embedded MP3/FLAC art. MP3/FLAC tags, disc/track ordering, compilation tags, sample rate/channel count and FLAC bit depth are supported where available. Other supported audio file extensions use folder/filename metadata. No audio decoding, transcoding, persistent playlists, favorites or queue state. Requested cover resizing is not implemented. Embedded art is served as original bounded image bytes (maximum 16 MiB).
+
+### Optional hybrid music
+
+See [remote music](remote-music.md) for Invidious setup, the optional `ytmusic` Compose profile, bridge/host networking, local-first discovery, artwork, song radio, lyrics and resource limits. `DIRECTFIN_YTMUSIC_IMAGE` is a Compose image selector, not a Directfin runtime variable. Remote operations are on demand; they do not populate the scanned library. Local-only operation remains the default. For third-party browser/WebView clients, configure the exact required `DIRECTFIN_WEB_ORIGIN` (scheme, host and port); do not add broad CORS exceptions.
 
 ### Cast
 

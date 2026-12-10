@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.0 — Hybrid music
+
+- Optional Invidious streaming and YouTube Music catalog, local-first search and artist/album discovery, artwork, finite radio, unified lyrics and single-track remote Cast.
+- Independent bounded stream/metadata pools, sanitized diagnostics, OpenSubsonic discovery correction and catalog fallback.
+- Optional separately published catalog image and updated deployment/security documentation. Local-only behavior remains the default.
+- See [v1.2.0 release notes](docs/releases/v1.2.0.md) for upgrade steps, validated clients and limitations.
+
 ## v1.0.0 — Initial stable release
 
 - Finalize the installation and upgrade guide and default Compose image reference.
