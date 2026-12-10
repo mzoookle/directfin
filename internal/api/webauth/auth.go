@@ -1,5 +1,4 @@
 // Package webauth implements the multiuser browser authentication boundary.
-// The handler is not mounted by the live server until media routes are migrated.
 package webauth
 
 import (
@@ -39,6 +38,7 @@ type Handler struct {
 	localDisabled       bool
 	authorizationOrigin string
 	landing             string
+	profile             *profileConfig
 }
 
 // New requires a configured external HTTPS origin, not Host or forwarding headers.
@@ -116,7 +116,7 @@ func (h *Handler) form(w http.ResponseWriter, r *http.Request) bool {
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return false
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 8192)
+	r.Body = http.MaxBytesReader(w, r.Body, 16384)
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "Invalid form", http.StatusBadRequest)
 		return false
@@ -234,7 +234,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Allow", "GET, POST")
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		}
+	case passwordPath, profileScriptPath:
+		h.serveProfile(w, r)
 	case sessionPath:
+		if h.profile != nil {
+			h.serveProfile(w, r)
+			return
+		}
 		if r.Method != http.MethodGet {
 			w.Header().Set("Allow", "GET")
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)

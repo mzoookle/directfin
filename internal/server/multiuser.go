@@ -90,6 +90,9 @@ func buildMultiuserAdapters(c config.Config, lib *library.Store, service *identi
 				return nil, errors.New("could not initialize local web authentication")
 			}
 		}
+		if err := h.EnableProfile(c.Jellyfin, c.Emby); err != nil {
+			return nil, err
+		}
 		a.browser, err = webapi.NewMultiuserBrowser(lib, h)
 		if err != nil {
 			return nil, err

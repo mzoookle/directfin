@@ -170,6 +170,9 @@ func testMultiuserWeb(t *testing.T, c config.Config) {
 		call("GET", "/Users/Me", nil, nil, map[string]string{"X-Emby-Token": v.s.Value}, 401)
 	}
 	w := call("GET", "/browse/auth/session", nil, []*http.Cookie{ac}, nil, 200)
+	if !strings.Contains(w.Body.String(), "API connection center") || !strings.Contains(w.Body.String(), alice.Username) || !strings.Contains(w.Body.String(), origin+"/jellyfin") || !strings.Contains(w.Body.String(), origin+"/emby") || strings.Contains(w.Body.String(), bob.Username) || strings.Contains(w.Body.String(), password) {
+		t.Fatal("incorrect account profile")
+	}
 	csrf := getCookie(w, "__Host-directfin-csrf")
 	call("POST", "/browse/auth/logout", url.Values{"csrf": {csrf.Value}}, []*http.Cookie{ac, csrf}, nil, 303)
 	call("GET", media, nil, []*http.Cookie{ac}, nil, 401)
@@ -181,6 +184,18 @@ func testMultiuserWeb(t *testing.T, c config.Config) {
 	}
 	call("GET", art, nil, []*http.Cookie{bc}, nil, 401)
 	ac = login(alice)
+	w = call("GET", "/browse/auth/session", nil, []*http.Cookie{ac}, nil, 200)
+	csrf = getCookie(w, "__Host-directfin-csrf")
+	const replacement = "replacement-test-media-password"
+	call("POST", "/browse/auth/password", url.Values{"csrf": {csrf.Value}, "current": {password}, "password": {replacement}, "confirm": {replacement}}, []*http.Cookie{ac, csrf}, nil, 303)
+	call("GET", media, nil, []*http.Cookie{ac}, nil, 401)
+	call("GET", "/Users/Me", nil, nil, map[string]string{"X-Emby-Token": mediaToken}, 401)
+	_, freshToken, err := svc.Login(ctx, "web", alice.Username, replacement)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ac = &http.Cookie{Name: "__Host-directfin-session", Value: freshToken}
+	call("GET", media, nil, []*http.Cookie{ac}, nil, 200)
 	if err = db.Close(); err != nil {
 		t.Fatal(err)
 	}
