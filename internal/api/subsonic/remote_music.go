@@ -22,6 +22,8 @@ const remotePrefix = "yt:"
 const remoteResultLimit = 30
 const remoteJSONLimit = 2 << 20
 const remoteArtLimit = 2 << 20
+const remoteMetadataSlots = 8
+const remoteStreamSlots = 8
 
 var videoID = regexp.MustCompile(`^[A-Za-z0-9_-]{11}$`)
 var singleRange = regexp.MustCompile(`^bytes=([0-9]+-[0-9]*|-[0-9]+)$`)
@@ -33,6 +35,7 @@ type RemoteMusic struct {
 	mode            string
 	metadata, media *http.Client
 	slots           chan struct{}
+	streamSlots     chan struct{}
 	catalog         *musicCatalog
 }
 
@@ -53,7 +56,9 @@ func NewRemoteMusic(origin, mode string, catalogOrigin ...string) *RemoteMusic {
 	tr.MaxConnsPerHost = 8
 	tr.MaxIdleConnsPerHost = 4
 	noRedirect := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	p := &RemoteMusic{origin: u, mode: mode, metadata: &http.Client{Transport: tr, Timeout: 10 * time.Second, CheckRedirect: noRedirect}, media: &http.Client{Transport: tr, Timeout: 45 * time.Minute, CheckRedirect: noRedirect}, slots: make(chan struct{}, 8)}
+	// A long-running audio response must not occupy a metadata connection.
+	mediaTransport := tr.Clone()
+	p := &RemoteMusic{origin: u, mode: mode, metadata: &http.Client{Transport: tr, Timeout: 10 * time.Second, CheckRedirect: noRedirect}, media: &http.Client{Transport: mediaTransport, Timeout: 45 * time.Minute, CheckRedirect: noRedirect}, slots: make(chan struct{}, remoteMetadataSlots), streamSlots: make(chan struct{}, remoteStreamSlots)}
 	if len(catalogOrigin) > 0 {
 		p.catalog = newMusicCatalog(catalogOrigin[0])
 	}
@@ -69,17 +74,21 @@ func (p *RemoteMusic) endpoint(path string, q url.Values) *url.URL {
 	u.Path, u.RawPath, u.RawQuery = path, "", q.Encode()
 	return &u
 }
-func (p *RemoteMusic) acquire(ctx context.Context) bool {
+func acquireRemoteSlot(ctx context.Context, slots chan struct{}) bool {
+	if ctx.Err() != nil {
+		return false
+	}
 	select {
 	case <-ctx.Done():
 		return false
-	case p.slots <- struct{}{}:
+	case slots <- struct{}{}:
 		return true
 	default:
 		return false
 	}
 }
-func (p *RemoteMusic) release() { <-p.slots }
+func (p *RemoteMusic) acquire(ctx context.Context) bool { return acquireRemoteSlot(ctx, p.slots) }
+func (p *RemoteMusic) release()                         { <-p.slots }
 
 // Log only fixed operation names and error categories; never upstream URLs,
 // response bodies, credentials, query strings, or raw transport errors.
@@ -390,22 +399,27 @@ func (p *RemoteMusic) audio(v remoteVideo) *url.URL {
 }
 
 func (p *RemoteMusic) stream(w http.ResponseWriter, r *http.Request, id string) error {
+	byteRange := r.Header.Get("Range")
+	if byteRange != "" && (len(byteRange) > 128 || !singleRange.MatchString(byteRange)) {
+		http.Error(w, "Unsupported range", http.StatusRequestedRangeNotSatisfiable)
+		return nil
+	}
+	if !acquireRemoteSlot(r.Context(), p.streamSlots) {
+		return errors.New("remote stream capacity reached")
+	}
+	defer func() { <-p.streamSlots }()
+	// Hold a metadata permit only while resolving the fresh upstream URL.
 	if !p.acquire(r.Context()) {
 		return errors.New("remote provider busy")
 	}
-	defer p.release()
 	v, err := p.details(r.Context(), id)
+	p.release()
 	if err != nil {
 		return err
 	}
 	u := p.audio(v)
 	if u == nil {
 		return errors.New("no compatible proxied M4A audio")
-	}
-	byteRange := r.Header.Get("Range")
-	if byteRange != "" && (len(byteRange) > 128 || !singleRange.MatchString(byteRange)) {
-		http.Error(w, "Unsupported range", http.StatusRequestedRangeNotSatisfiable)
-		return nil
 	}
 	method := http.MethodGet
 	if r.Method == http.MethodHead {

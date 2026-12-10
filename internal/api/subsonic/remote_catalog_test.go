@@ -67,7 +67,7 @@ func TestCatalogFallback(t *testing.T) {
 func TestCatalogCacheBound(t *testing.T) {
 	c := newMusicCatalog("https://catalog.example")
 	for i := 0; i < catalogCacheLimit+3; i++ {
-		c.remember(catalogSong{ID: fmt.Sprintf("%011d", i)})
+		c.remember(catalogSong{ID: fmt.Sprintf("%011d", i), Title: "Track", Artist: "Artist", Duration: 120})
 	}
 	if len(c.cache) != catalogCacheLimit {
 		t.Fatal(len(c.cache))

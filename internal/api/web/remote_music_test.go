@@ -63,7 +63,7 @@ func TestRemoteMusicWeb(t *testing.T) {
 	for _, path := range []string{"/browse/music?q=Artist", "/browse/?q=Artist&scope=music", "/browse/?q=Artist"} {
 		w := call(path, true)
 		body := w.Body.String()
-		if w.Code != 200 || !strings.Contains(body, "Invidious stream") || !strings.Contains(body, "local file") || strings.Contains(body, "abcdefghij2") || strings.Contains(body, "Remote <song>") || strings.Contains(body, "sig=private") || strings.Contains(body, "cast?track=yt") {
+		if w.Code != 200 || !strings.Contains(body, "Invidious stream") || !strings.Contains(body, "local file") || strings.Contains(body, "abcdefghij2") || strings.Contains(body, "Remote <song>") || strings.Contains(body, "sig=private") || !strings.Contains(body, "/browse/cast?track=yt%3Aabcdefghijk") {
 			t.Fatal(w.Code, body)
 		}
 		if strings.Index(body, "Existing") >= strings.Index(body, "Remote &lt;song&gt;") || !strings.Contains(body, "Remote &lt;song&gt;") {
@@ -75,6 +75,39 @@ func TestRemoteMusicWeb(t *testing.T) {
 		}
 		signed = html.UnescapeString(match[1])
 	}
+	if w := call("/browse/cast?track="+id, false); w.Code != 401 {
+		t.Fatal("anonymous cast controller", w.Code)
+	}
+	cast := call("/browse/cast?track="+id, true)
+	body := cast.Body.String()
+	if cast.Code != 200 || !strings.Contains(body, "Remote &lt;song&gt;") || !strings.Contains(body, `data-type="audio/mp4"`) || !strings.Contains(body, `data-artist="Artist"`) || strings.Contains(body, "sig=private") {
+		t.Fatal("remote cast controller", cast.Code, body)
+	}
+	castURL := func(attr string) string {
+		t.Helper()
+		match := regexp.MustCompile(attr + `="([^"]+)"`).FindStringSubmatch(body)
+		if len(match) != 2 || !strings.HasPrefix(match[1], a.CastBase+"/browse/") {
+			t.Fatal("missing signed receiver URL", attr)
+		}
+		return strings.TrimPrefix(html.UnescapeString(match[1]), a.CastBase)
+	}
+	media, art := castURL("data-url"), castURL("data-art")
+	if w := call(media, false); w.Code != 206 || w.Header().Get("Access-Control-Allow-Origin") != "*" || w.Body.String() != "abcd" {
+		t.Fatal("receiver audio", w.Code, w.Body.String())
+	}
+	if w := call(art, false); w.Code != 200 || w.Header().Get("Content-Type") != "image/jpeg" || w.Header().Get("Access-Control-Allow-Origin") != "*" {
+		t.Fatal("receiver artwork", w.Code)
+	}
+	for _, path := range []string{"/browse/cast-art/" + id, strings.Replace(art, id, "yt:abcdefghij9", 1), strings.Replace(media, "/browse/audio/", "/browse/cast-art/", 1)} {
+		if w := call(path, false); w.Code != 401 {
+			t.Fatal("invalid artwork grant", w.Code)
+		}
+	}
+	a.Cast = false
+	if w := call("/browse/cast?track="+id, true); w.Code != 404 {
+		t.Fatal("disabled cast controller", w.Code)
+	}
+	a.Cast = true
 	if w := call(signed, false); w.Code != 206 || w.Body.String() != "abcd" || w.Header().Get("Content-Range") != "bytes 0-3/10" {
 		t.Fatal("remote stream", w.Code, w.Body.String())
 	}
@@ -99,6 +132,12 @@ func TestRemoteMusicWeb(t *testing.T) {
 		t.Fatal("fallback", w.Code)
 	}
 	a.Remote = nil
+	if w := call("/browse/cast?track="+id, true); w.Code != 404 {
+		t.Fatal("disabled remote cast", w.Code)
+	}
+	if w := call(art, false); w.Code != 404 {
+		t.Fatal("disabled remote cast artwork", w.Code)
+	}
 	if w := call(signed, false); w.Code != 404 {
 		t.Fatal("disabled stream", w.Code)
 	}

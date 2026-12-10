@@ -65,7 +65,7 @@ func (a *Adapter) signAudioEntry(e *entry) {
 	if a.Remote.HasCatalog() {
 		e.RadioLink = musicLink("radio", tid)
 	}
-	if a.Cast && !e.Remote {
+	if a.Cast {
 		e.CastURL = a.CastBase + e.URL
 		e.CastLink = "/browse/cast?" + url.Values{"track": {tid}}.Encode()
 	}

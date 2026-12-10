@@ -291,7 +291,8 @@ func (a *Adapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		failure(w, q, 0, "Unsupported response format")
 		return
 	}
-	if !a.authorized(q) {
+	// OpenSubsonic capability discovery is public; all other commands require authentication.
+	if cmd != "getOpenSubsonicExtensions" && !a.authorized(q) {
 		if a.Limiter != nil && !a.Limiter.Allow() {
 			w.Header().Set("Retry-After", "2")
 			http.Error(w, "Too many authentication failures", 429)

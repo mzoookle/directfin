@@ -32,7 +32,7 @@ func TestCatalogArtworkProxyAndCache(t *testing.T) {
 	if a.Subsonic()["coverArt"] != a.Key() || al.Subsonic()["coverArt"] != al.Key() {
 		t.Fatal("missing cover art IDs")
 	}
-	p.catalog.remember(catalogSong{ID: "abcdefghijk", Title: "Song", Artist: "Artist", Artwork: al.Artwork})
+	p.catalog.remember(catalogSong{ID: "abcdefghijk", Title: "Song", Artist: "Artist", Duration: 120, Artwork: al.Artwork})
 	calls := 0
 	p.metadata.Transport = artworkTransport(func(r *http.Request) (*http.Response, error) {
 		calls++
@@ -69,7 +69,7 @@ func TestCatalogArtworkProxyAndCache(t *testing.T) {
 }
 func TestCatalogArtworkFallbackAndReject(t *testing.T) {
 	p := NewRemoteMusic("https://invidious.example", "combined", "http://catalog.example")
-	p.catalog.remember(catalogSong{ID: "abcdefghijk", Artwork: "https://lh3.googleusercontent.com/b"})
+	p.catalog.remember(catalogSong{ID: "abcdefghijk", Title: "Song", Artist: "Artist", Duration: 120, Artwork: "https://lh3.googleusercontent.com/b"})
 	p.metadata.Transport = artworkTransport(func(r *http.Request) (*http.Response, error) {
 		if r.URL.Hostname() == "lh3.googleusercontent.com" {
 			return &http.Response{StatusCode: 302, Header: http.Header{"Location": {"https://evil.test/x"}}, Body: io.NopCloser(strings.NewReader("")), Request: r}, nil

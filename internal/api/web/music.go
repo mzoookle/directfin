@@ -337,6 +337,16 @@ func (a *Adapter) castArt(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Not ready", 503)
 		return
 	}
+	if subsonic.IsRemoteTrack(id) {
+		if a.Remote == nil {
+			http.NotFound(w, r)
+			return
+		}
+		if err := a.Remote.CoverTrack(w, r, id); err != nil {
+			http.NotFound(w, r)
+		}
+		return
+	}
 	al := x.Music.Albums[id]
 	if al == nil {
 		http.NotFound(w, r)

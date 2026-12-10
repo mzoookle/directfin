@@ -55,6 +55,20 @@ func newMusicCatalog(raw string) *musicCatalog {
 	return &musicCatalog{origin: u, cache: make(map[string]catalogEntry), art: make(map[string]catalogArtRef), images: make(map[string]catalogImage)}
 }
 func (c *musicCatalog) remember(s catalogSong) {
+	if !s.valid() {
+		return
+	}
+	// Do not retain arbitrary strings from optional metadata fields. The
+	// upstream response cap alone does not bound the aggregate cache size.
+	if !catalogArtistID.MatchString(s.ArtistID) {
+		s.ArtistID = ""
+	}
+	if !catalogAlbumID.MatchString(s.AlbumID) {
+		s.AlbumID = ""
+	}
+	if catalogArtworkURL(s.Artwork) == nil {
+		s.Artwork = ""
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := time.Now()
