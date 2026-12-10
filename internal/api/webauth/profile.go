@@ -51,19 +51,19 @@ func (h *Handler) connections() []connection {
 var profileScreen = template.Must(template.New("profile").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Directfin · Profile</title><link rel="icon" href="/browse/favicon.svg"><link rel="stylesheet" href="/browse/auth/style.css"><script src="/browse/auth/profile.js" defer></script></head>
 <body><main class="auth-card profile-card"><img class="logo" src="/browse/logo.svg" alt="Directfin"><p class="tagline">Less server. More media.</p>
-<h1>Your account</h1><p>{{.Account.DisplayName}} ({{.Account.Role}})</p><label>Username <input id="account-user" readonly value="{{.Account.Username}}"></label><button type="button" data-copy="account-user">Copy username</button>
-<a class="primary" href="/browse/">Continue to library</a>
-<h2>Media password</h2>{{if .Account.PasswordSet}}<p>Password configured. Existing passwords cannot be displayed or recovered.</p>{{else}}<p>No media password is configured. Set one to connect compatible media clients.</p>{{end}}
-<p>This is your Directfin password, not your identity-provider password. Saving a password signs you out of all your Directfin sessions and media clients.</p>
+<header class="account-heading"><div><h1>Your account</h1><p>{{.Account.DisplayName}} · {{.Account.Role}}</p></div><nav class="account-nav" aria-label="Account navigation"><a href="/browse/">Continue to library</a>{{if .Admin}}<a href="/browse/auth/admin">Administration</a>{{end}}</nav></header>
+<div class="profile-grid"><section class="account-panel" aria-labelledby="credentials-heading"><h2 id="credentials-heading">Media credentials</h2><label>Username <input id="account-user" readonly value="{{.Account.Username}}"></label><button type="button" data-copy="account-user">Copy username</button>
+<h3>Media password</h3>{{if .Account.PasswordSet}}<p>Password configured. Existing passwords cannot be displayed or recovered.</p>{{else}}<p>No media password is configured. Set one to connect compatible media clients.</p>{{end}}
+<p class="muted">This is your Directfin password, not your identity-provider password. Saving a password signs you out of all your Directfin sessions and media clients.</p>
 {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
-<form method="post" action="/browse/auth/password"><input type="hidden" name="csrf" value="{{.CSRF}}">
+<form method="post" action="/browse/auth/password" data-confirm="Save the new media password and sign out of all your Directfin sessions?"><input type="hidden" name="csrf" value="{{.CSRF}}">
 {{if .Account.PasswordSet}}<label>Current media password <input type="password" name="current" autocomplete="current-password" required maxlength="1024"></label>{{end}}
-<label>New media password <input id="new-password" type="password" name="password" autocomplete="new-password" required minlength="12" maxlength="1024"></label>
-<button type="button" data-reveal="new-password">Show / hide new password</button><button type="button" data-copy="new-password">Copy new password</button>
-<label>Confirm password <input type="password" name="confirm" autocomplete="new-password" required minlength="12" maxlength="1024"></label><button class="primary" type="submit">Save password and sign out</button></form>
-<h2>API connection center</h2><p>Use your Directfin username and media password for enabled media APIs.</p>
-{{range $i,$c:=.Connections}}<section><h3>{{$c.Name}} · {{if $c.Enabled}}Enabled{{else}}Disabled{{end}}</h3><p>{{$c.Detail}}</p>{{if $c.Enabled}}<label>Server URL <input id="connection-{{$i}}" value="{{$c.URL}}" readonly></label><button type="button" data-copy="connection-{{$i}}">Copy server URL</button>{{else}}<button type="button" disabled>Unavailable</button>{{end}}</section>{{end}}
-<p id="copy-status" role="status"></p><form method="post" action="/browse/auth/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">Sign out</button></form></main></body></html>`))
+<label>New media password <input id="new-password" type="password" name="password" autocomplete="new-password" required minlength="12" maxlength="1024" aria-describedby="password-help"></label>
+<p id="password-help" class="muted">12–1024 bytes; no line breaks or NUL characters.</p><div class="button-row"><button type="button" data-reveal="new-password" aria-controls="new-password" aria-pressed="false">Show new password</button><button type="button" data-copy="new-password" data-secret>Copy new password</button></div>
+<label>Confirm password <input type="password" name="confirm" autocomplete="new-password" required minlength="12" maxlength="1024"></label><button class="primary" type="submit">Save password and sign out</button></form></section>
+<section class="account-panel" aria-labelledby="connections-heading"><h2 id="connections-heading">API connection center</h2><p class="muted">Use your Directfin username and media password for enabled media APIs.</p>
+{{range $i,$c:=.Connections}}<section class="connection{{if not $c.Enabled}} unavailable{{end}}"><h3>{{$c.Name}} · {{if $c.Enabled}}Enabled{{else}}Disabled{{end}}</h3><p>{{$c.Detail}}</p>{{if $c.Enabled}}<label>Server URL <input id="connection-{{$i}}" value="{{$c.URL}}" readonly></label><button type="button" data-copy="connection-{{$i}}">Copy server URL</button>{{else}}<button type="button" disabled>Unavailable</button>{{end}}</section>{{end}}</section></div>
+<p id="copy-status" role="status" aria-live="polite" class="copy-status"></p><form method="post" action="/browse/auth/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">Sign out</button></form></main></body></html>`))
 
 func (h *Handler) renderProfile(w http.ResponseWriter, r *http.Request, p identity.AccountProfile, status int, message string) {
 	nonce, err := h.csrf(w, r)
@@ -79,7 +79,8 @@ func (h *Handler) renderProfile(w http.ResponseWriter, r *http.Request, p identi
 		Account     identity.AccountProfile
 		CSRF, Error string
 		Connections []connection
-	}{p, nonce, message, h.connections()})
+		Admin       bool
+	}{p, nonce, message, h.connections(), h.admin != nil && p.Role == identity.RoleAdmin})
 }
 
 func (h *Handler) serveProfile(w http.ResponseWriter, r *http.Request) {
@@ -168,10 +169,20 @@ func (h *Handler) serveProfile(w http.ResponseWriter, r *http.Request) {
 }
 
 const profileScript = `'use strict';
-const statusText = s => { document.getElementById('copy-status').textContent = s; };
-document.querySelectorAll('[data-reveal]').forEach(b => b.addEventListener('click', () => { const el = document.getElementById(b.dataset.reveal); el.type = el.type === 'password' ? 'text' : 'password'; }));
+const statusText = s => { const el = document.getElementById('copy-status'); if (el) el.textContent = s; };
+document.querySelectorAll('[data-reveal]').forEach(b => b.addEventListener('click', () => {
+ const el = document.getElementById(b.dataset.reveal); if (!el) return;
+ const reveal = el.type === 'password'; el.type = reveal ? 'text' : 'password';
+ b.setAttribute('aria-pressed', String(reveal)); b.textContent = reveal ? 'Hide new password' : 'Show new password';
+}));
 document.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', async () => {
- const el = document.getElementById(b.dataset.copy); if (!el || !el.value) return;
- try { if (!navigator.clipboard) throw new Error('Clipboard unavailable'); await navigator.clipboard.writeText(el.value); statusText('Copied. Clear your clipboard after using a password.'); }
+ const el = document.getElementById(b.dataset.copy); if (!el || !el.value) { statusText('Nothing to copy yet.'); return; }
+ const secret = b.hasAttribute('data-secret');
+ try { if (!navigator.clipboard) throw new Error('Clipboard unavailable'); await navigator.clipboard.writeText(el.value); statusText(secret ? 'Password copied. Clear your clipboard after use.' : 'Copied.'); }
  catch (_) { el.focus(); el.select(); statusText('Clipboard unavailable. Use your browser copy shortcut to copy the selected text.'); }
+}));
+document.querySelectorAll('form').forEach(form => form.addEventListener('submit', event => {
+ const button = event.submitter;
+ const message = (button && button.dataset.confirm) || form.dataset.confirm;
+ if (message && !window.confirm(message)) event.preventDefault();
 }));`

@@ -1,0 +1,73 @@
+package identity
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+)
+
+func (s *postgresStore) listAccounts(ctx context.Context, after string) (AdminPage, error) {
+	var page AdminPage
+	rows, err := s.db.QueryContext(ctx, `SELECT id,username,display_name,role,disabled,password_hash<>'',revision FROM directfin_identity_users WHERE username COLLATE "C">$1 ORDER BY username COLLATE "C" LIMIT $2`, after, AdminPageSize+1)
+	if err != nil {
+		return page, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var a AdminAccount
+		var role string
+		if err = rows.Scan(&a.ID, &a.Username, &a.DisplayName, &role, &a.Disabled, &a.PasswordSet, &a.Revision); err != nil {
+			return AdminPage{}, err
+		}
+		a.Role = Role(role)
+		if len(page.Accounts) == AdminPageSize {
+			page.Next = page.Accounts[len(page.Accounts)-1].Username
+			break
+		}
+		page.Accounts = append(page.Accounts, a)
+	}
+	if err = rows.Err(); err != nil {
+		return AdminPage{}, err
+	}
+	return page, nil
+}
+
+func (s *postgresStore) mutateMember(ctx context.Context, m adminMutation) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	// Lock the actor and its session against role changes, disabling and logout.
+	actor, err := scanUser(tx.QueryRowContext(ctx, `SELECT `+userColumns+` FROM directfin_identity_users WHERE id=$1 FOR UPDATE`, m.actorID))
+	if errors.Is(err, ErrNotFound) {
+		return ErrUnauthorized
+	}
+	if err != nil {
+		return err
+	}
+	var rec Session
+	err = tx.QueryRowContext(ctx, `SELECT user_id,digest,protocol,revision,expires FROM directfin_identity_sessions WHERE user_id=$1 AND digest=$2 FOR UPDATE`, m.actorID, m.digest).Scan(&rec.UserID, &rec.Digest, &rec.Protocol, &rec.Revision, &rec.Expires)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrUnauthorized
+	}
+	if err != nil {
+		return err
+	}
+	if !m.authorized(actor, rec) {
+		return ErrUnauthorized
+	}
+	target, err := scanUser(tx.QueryRowContext(ctx, `SELECT `+userColumns+` FROM directfin_identity_users WHERE id=$1 FOR UPDATE`, m.targetID))
+	if err != nil {
+		return err
+	}
+	target, err = m.apply(target)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE directfin_identity_users SET disabled=$1,password_hash=$2,revision=$3 WHERE id=$4`, target.Disabled, target.PasswordHash, target.Revision, target.ID)
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
+}

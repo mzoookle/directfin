@@ -196,6 +196,39 @@ func testMultiuserWeb(t *testing.T, c config.Config) {
 	}
 	ac = &http.Cookie{Name: "__Host-directfin-session", Value: freshToken}
 	call("GET", media, nil, []*http.Cookie{ac}, nil, 200)
+	call("GET", "/browse/auth/admin", nil, []*http.Cookie{ac}, nil, 403)
+	admin := create("admin")
+	admin.Role = identity.RoleAdmin
+	admin, err = db.Update(ctx, admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ad := login(admin)
+	w = call("GET", "/browse/auth/session", nil, []*http.Cookie{ad}, nil, 200)
+	if !strings.Contains(w.Body.String(), "/browse/auth/admin") {
+		t.Fatal("missing admin link")
+	}
+	w = call("GET", "/browse/auth/admin", nil, []*http.Cookie{ad}, nil, 200)
+	if strings.Contains(w.Body.String(), ad.Value) || strings.Contains(w.Body.String(), bob.PasswordHash) {
+		t.Fatal("directory leaked credential")
+	}
+	csrf = getCookie(w, "__Host-directfin-csrf")
+	bob, err = db.ByID(ctx, bob.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	form := url.Values{"csrf": {csrf.Value}, "id": {bob.ID}, "revision": {adminRevision(bob.Revision)}, "action": {"enable"}}
+	call("POST", "/browse/auth/admin/action", form, []*http.Cookie{ad, csrf}, nil, 303)
+	bob, err = db.ByID(ctx, bob.ID)
+	if err != nil || bob.Disabled {
+		t.Fatal("admin failed to enable member", err)
+	}
+	bc = login(bob)
+	form.Set("revision", adminRevision(bob.Revision))
+	form.Set("action", "revoke")
+	call("POST", "/browse/auth/admin/action", form, []*http.Cookie{ad, csrf}, nil, 303)
+	call("GET", media, nil, []*http.Cookie{bc}, nil, 401)
+	call("GET", media, nil, []*http.Cookie{ac}, nil, 200)
 	if err = db.Close(); err != nil {
 		t.Fatal(err)
 	}

@@ -93,6 +93,9 @@ func buildMultiuserAdapters(c config.Config, lib *library.Store, service *identi
 		if err := h.EnableProfile(c.Jellyfin, c.Emby); err != nil {
 			return nil, err
 		}
+		if err := h.EnableAdmin(); err != nil {
+			return nil, err
+		}
 		a.browser, err = webapi.NewMultiuserBrowser(lib, h)
 		if err != nil {
 			return nil, err

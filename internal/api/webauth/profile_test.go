@@ -86,6 +86,11 @@ func TestProfileWeb(t *testing.T) {
 					t.Fatalf("missing %q", s)
 				}
 			}
+			for _, part := range []string{`class="profile-grid"`, `aria-controls="new-password"`, `data-confirm="Save the new media password`, `id="copy-status"`} {
+				if !strings.Contains(body, part) {
+					t.Fatalf("missing profile control %q", part)
+				}
+			}
 			for _, s := range []string{"untrusted.example.test", "private-session", origin + "/emby", `name="current"`} {
 				if strings.Contains(body, s) {
 					t.Fatalf("unexpected %q", s)

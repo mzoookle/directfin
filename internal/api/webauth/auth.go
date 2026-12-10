@@ -39,6 +39,7 @@ type Handler struct {
 	authorizationOrigin string
 	landing             string
 	profile             *profileConfig
+	admin               adminBackend
 }
 
 // New requires a configured external HTTPS origin, not Host or forwarding headers.
@@ -234,6 +235,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Allow", "GET, POST")
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		}
+	case adminPath, adminActionPath:
+		h.serveAdmin(w, r)
 	case passwordPath, profileScriptPath:
 		h.serveProfile(w, r)
 	case sessionPath:

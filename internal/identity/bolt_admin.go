@@ -1,0 +1,85 @@
+package identity
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+
+	bolt "go.etcd.io/bbolt"
+)
+
+func (s *boltStore) listAccounts(ctx context.Context, after string) (page AdminPage, err error) {
+	err = s.db.View(func(tx *bolt.Tx) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		names, users := tx.Bucket(namesBucket), tx.Bucket(usersBucket)
+		c := names.Cursor()
+		k, v := c.First()
+		if after != "" {
+			k, v = c.Seek([]byte(after))
+			if string(k) == after {
+				k, v = c.Next()
+			}
+		}
+		for ; k != nil; k, v = c.Next() {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if len(page.Accounts) == AdminPageSize {
+				page.Next = page.Accounts[len(page.Accounts)-1].Username
+				break
+			}
+			u, err := readBoltUser(users, string(v))
+			if err != nil {
+				return err
+			}
+			if u.Username != string(k) {
+				return ErrInvalid
+			}
+			page.Accounts = append(page.Accounts, adminAccount(u))
+		}
+		return nil
+	})
+	return
+}
+
+func (s *boltStore) mutateMember(ctx context.Context, m adminMutation) error {
+	return s.db.Update(func(tx *bolt.Tx) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		users := tx.Bucket(usersBucket)
+		actor, err := readBoltUser(users, m.actorID)
+		if errors.Is(err, ErrNotFound) {
+			return ErrUnauthorized
+		}
+		if err != nil {
+			return err
+		}
+		sessions := tx.Bucket(sessionsBucket).Bucket([]byte(m.actorID))
+		if sessions == nil {
+			return ErrUnauthorized
+		}
+		raw := sessions.Get([]byte(m.digest))
+		if raw == nil {
+			return ErrUnauthorized
+		}
+		var rec Session
+		if err := json.Unmarshal(raw, &rec); err != nil {
+			return err
+		}
+		if !m.authorized(actor, rec) {
+			return ErrUnauthorized
+		}
+		target, err := readBoltUser(users, m.targetID)
+		if err != nil {
+			return err
+		}
+		target, err = m.apply(target)
+		if err != nil {
+			return err
+		}
+		return writeBoltUser(users, target)
+	})
+}
