@@ -58,10 +58,10 @@ func OpenBolt(ctx context.Context, filename string) (Store, error) {
 			return err
 		}
 		version := m.Get([]byte("version"))
-		if version != nil && string(version) != "1" && string(version) != "2" {
+		if version != nil && string(version) != "1" && string(version) != "2" && string(version) != "3" {
 			return fmt.Errorf("unsupported identity schema")
 		}
-		if err := m.Put([]byte("version"), []byte("2")); err != nil {
+		if err := m.Put([]byte("version"), []byte("3")); err != nil {
 			return err
 		}
 		if _, err = tx.CreateBucketIfNotExists(usersBucket); err != nil {

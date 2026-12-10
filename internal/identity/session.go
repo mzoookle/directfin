@@ -22,6 +22,16 @@ var (
 const maxSessions = 32
 const sessionTTL = 30 * 24 * time.Hour
 
+// WebSessionTTL bounds browser sessions independently of media clients.
+const WebSessionTTL = 12 * time.Hour
+
+func protocolTTL(protocol string) time.Duration {
+	if protocol == "web" {
+		return WebSessionTTL
+	}
+	return sessionTTL
+}
+
 // Session is a private storage record. No raw bearer token is persisted.
 // Revision changes conservatively invalidate all outstanding sessions.
 type Session struct {
@@ -32,12 +42,13 @@ type Session struct {
 	Expires  int64  `json:"expires"`
 }
 
-func validProtocol(p string) bool { return p == "jellyfin" || p == "emby" }
+func validMediaProtocol(p string) bool { return p == "jellyfin" || p == "emby" }
+func validProtocol(p string) bool      { return validMediaProtocol(p) || p == "web" }
 func validSession(s Session) bool {
 	return idPattern.MatchString(s.UserID) && digestPattern.MatchString(s.Digest) && validProtocol(s.Protocol) && s.Revision > 0 && s.Expires > 0
 }
 func validNewSession(s Session, now int64) bool {
-	return validSession(s) && now > 0 && s.Expires > now && s.Expires-now <= int64(sessionTTL/time.Second)
+	return validSession(s) && now > 0 && s.Expires > now && s.Expires-now <= int64(protocolTTL(s.Protocol)/time.Second)
 }
 
 // Principal is safe to pass to adapters; it contains no password or token.
@@ -130,7 +141,7 @@ func (s *Service) Login(ctx context.Context, protocol, username, password string
 	token := "df2." + u.ID + "." + hex.EncodeToString(secret[:])
 	_, digest, _ := parseToken(token)
 	now := s.now().Unix()
-	rec := Session{UserID: u.ID, Digest: digest, Protocol: protocol, Revision: u.Revision, Expires: now + int64(sessionTTL/time.Second)}
+	rec := Session{UserID: u.ID, Digest: digest, Protocol: protocol, Revision: u.Revision, Expires: now + int64(protocolTTL(protocol)/time.Second)}
 	if err := s.store.CreateSession(ctx, rec, now); err != nil {
 		if errors.Is(err, ErrConflict) || errors.Is(err, ErrNotFound) {
 			return Principal{}, "", ErrUnauthorized

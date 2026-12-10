@@ -39,7 +39,7 @@ func (g *PlaybackGrants) signature(protocol, item, source, payload string) []byt
 
 func (g *PlaybackGrants) Issue(ctx context.Context, protocol, token, item, source string) (string, error) {
 	id, digest, ok := parseToken(token)
-	if !ok || !validProtocol(protocol) || !idPattern.MatchString(item) || !idPattern.MatchString(source) {
+	if !ok || !validMediaProtocol(protocol) || !idPattern.MatchString(item) || !idPattern.MatchString(source) {
 		return "", ErrUnauthorized
 	}
 	if _, err := g.service.resolveSession(ctx, protocol, id, digest); err != nil {
@@ -50,7 +50,7 @@ func (g *PlaybackGrants) Issue(ctx context.Context, protocol, token, item, sourc
 }
 
 func (g *PlaybackGrants) Resolve(ctx context.Context, protocol, grant, item, source string) (Principal, error) {
-	if len(grant) > 200 || !validProtocol(protocol) || !idPattern.MatchString(item) || !idPattern.MatchString(source) {
+	if len(grant) > 200 || !validMediaProtocol(protocol) || !idPattern.MatchString(item) || !idPattern.MatchString(source) {
 		return Principal{}, ErrUnauthorized
 	}
 	parts := strings.Split(grant, ".")

@@ -69,6 +69,42 @@ func sessionContract(t *testing.T, open func() (Store, error)) {
 	if at == at2 {
 		t.Fatal("tokens must be independent")
 	}
+	web := login("web", a)
+	web2 := login("web", b)
+	_, webDigest, _ := parseToken(web)
+	webRec, e := db.BySession(ctx, a.ID, webDigest)
+	if e != nil || webRec.Protocol != "web" || webRec.Expires != now.Add(WebSessionTTL).Unix() {
+		t.Fatal("web session lifetime or scope")
+	}
+	reject("web", at)
+	reject("web", emby)
+	reject("jellyfin", web)
+	reject("emby", web)
+	grants, e := NewPlaybackGrants(svc, strings.Repeat("s", 32))
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = grants.Issue(ctx, "web", web, strings.Repeat("a", 32), strings.Repeat("b", 32)); !errors.Is(e, ErrUnauthorized) {
+		t.Fatal("web session issued media grant")
+	}
+	if e = svc.Logout(ctx, "web", at); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = svc.Resolve(ctx, "jellyfin", at); e != nil {
+		t.Fatal("web logout revoked media token")
+	}
+	if e = svc.Logout(ctx, "web", web); e != nil {
+		t.Fatal(e)
+	}
+	reject("web", web)
+	now = now.Add(WebSessionTTL)
+	reject("web", web2)
+	if _, e = svc.Resolve(ctx, "jellyfin", bt); e != nil {
+		t.Fatal("media session expired with web session")
+	}
+	now = now.Add(-WebSessionTTL) // Restore the fixture clock for the existing media tests.
+	web3 := login("web", a)
+
 	id, digest, ok := parseToken(at)
 	if !ok || id != a.ID || strings.Contains(at, digest) {
 		t.Fatal("token encoding")
@@ -110,6 +146,9 @@ func sessionContract(t *testing.T, open func() (Store, error)) {
 	if p, e := svc.Resolve(ctx, "jellyfin", bt); e != nil || p.ID != b.ID {
 		t.Fatalf("persistence: %v", e)
 	}
+	if p, e := svc.Resolve(ctx, "web", web3); e != nil || p.ID != a.ID {
+		t.Fatal("web session did not persist")
+	}
 	a.Disabled = true
 	a, e = db.Update(ctx, a)
 	if e != nil {
@@ -117,6 +156,7 @@ func sessionContract(t *testing.T, open func() (Store, error)) {
 	}
 	reject("jellyfin", at2)
 	reject("emby", emby)
+	reject("web", web3)
 	if _, _, e := svc.Login(ctx, "jellyfin", a.Username, "a unique test password"); !errors.Is(e, ErrUnauthorized) {
 		t.Fatalf("disabled login: %v", e)
 	}
@@ -276,7 +316,7 @@ func TestBoltV1Migration(t *testing.T) {
 		t.Fatalf("migration lost account: %v", e)
 	}
 	e = db.(*boltStore).db.View(func(tx *bolt.Tx) error {
-		if string(tx.Bucket(metadataBucket).Get([]byte("version"))) != "2" || tx.Bucket(sessionsBucket) == nil {
+		if string(tx.Bucket(metadataBucket).Get([]byte("version"))) != "3" || tx.Bucket(sessionsBucket) == nil {
 			return errors.New("schema not upgraded")
 		}
 		return nil

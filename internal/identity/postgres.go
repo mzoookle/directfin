@@ -57,7 +57,7 @@ func migratePostgres(ctx context.Context, db *sql.DB) error {
 	if err = tx.QueryRowContext(ctx, `SELECT version FROM directfin_identity_schema WHERE singleton`).Scan(&version); err != nil {
 		return err
 	}
-	if version != 1 && version != 2 {
+	if version != 1 && version != 2 && version != 3 {
 		return fmt.Errorf("unsupported identity schema")
 	}
 	if _, err = tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS directfin_identity_users (
@@ -73,8 +73,15 @@ func migratePostgres(ctx context.Context, db *sql.DB) error {
  PRIMARY KEY(user_id,digest))`); err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE directfin_identity_schema SET version=2 WHERE singleton`); err != nil {
-		return err
+	if version < 3 {
+		// Schema v2 used PostgreSQL's default name for this CHECK constraint.
+		// Replace it transactionally; existing user/session rows are retained.
+		if _, err = tx.ExecContext(ctx, `ALTER TABLE directfin_identity_sessions DROP CONSTRAINT directfin_identity_sessions_protocol_check, ADD CONSTRAINT directfin_identity_sessions_protocol_check CHECK(protocol IN ('jellyfin','emby','web'))`); err != nil {
+			return err
+		}
+		if _, err = tx.ExecContext(ctx, `UPDATE directfin_identity_schema SET version=3 WHERE singleton`); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }
