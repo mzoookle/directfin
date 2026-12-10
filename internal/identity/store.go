@@ -73,5 +73,10 @@ type Store interface {
 	ByID(context.Context, string) (User, error)
 	ByUsername(context.Context, string) (User, error)
 	Update(context.Context, User) (User, error)
+	// CreateSession atomically checks the account revision and active state,
+	// removes stale sessions, and enforces the per-account session cap.
+	CreateSession(context.Context, Session, int64) error
+	BySession(context.Context, string, string) (Session, error)
+	DeleteSession(context.Context, string, string, string) error
 	Close() error
 }

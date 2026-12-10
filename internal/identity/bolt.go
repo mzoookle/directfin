@@ -13,6 +13,7 @@ import (
 
 var usersBucket = []byte("users_v1")
 var namesBucket = []byte("usernames_v1")
+var sessionsBucket = []byte("sessions_v2")
 var metadataBucket = []byte("identity_metadata")
 
 type boltStore struct{ db *bolt.DB }
@@ -57,18 +58,19 @@ func OpenBolt(ctx context.Context, filename string) (Store, error) {
 			return err
 		}
 		version := m.Get([]byte("version"))
-		if version != nil && string(version) != "1" {
+		if version != nil && string(version) != "1" && string(version) != "2" {
 			return fmt.Errorf("unsupported identity schema")
 		}
-		if version == nil {
-			if err := m.Put([]byte("version"), []byte("1")); err != nil {
-				return err
-			}
+		if err := m.Put([]byte("version"), []byte("2")); err != nil {
+			return err
 		}
 		if _, err = tx.CreateBucketIfNotExists(usersBucket); err != nil {
 			return err
 		}
-		_, err = tx.CreateBucketIfNotExists(namesBucket)
+		if _, err = tx.CreateBucketIfNotExists(namesBucket); err != nil {
+			return err
+		}
+		_, err = tx.CreateBucketIfNotExists(sessionsBucket)
 		return err
 	})
 	if err != nil {
