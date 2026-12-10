@@ -14,6 +14,9 @@ func (c *Config) loadMultiuser() error {
 	if err != nil || !c.Multiuser {
 		return err
 	}
+	if err = c.loadWebAuth(); err != nil {
+		return err
+	}
 	if err = c.ValidateMultiuser(); err != nil {
 		return err
 	}
@@ -65,11 +68,14 @@ func (c Config) ValidateMultiuser() error {
 	if !c.Multiuser {
 		return nil
 	}
-	if !c.Jellyfin && !c.Emby {
-		return errors.New("multiuser development mode requires Jellyfin or Emby")
+	if !c.Jellyfin && !c.Emby && !c.Web {
+		return errors.New("multiuser mode requires Jellyfin, Emby or Web")
 	}
-	if c.Web || c.Subsonic || c.Plex || c.DLNA || c.Cast || c.InvidiousOrigin != "" || c.YTMusicOrigin != "" || c.PublicArtwork || c.EmbyPublicUser {
-		return errors.New("multiuser development mode does not support Web, Subsonic, Plex, DLNA, Cast, remote music, public artwork or public users yet")
+	if c.Subsonic || c.Plex || c.DLNA || c.Cast || c.InvidiousOrigin != "" || c.YTMusicOrigin != "" || c.PublicArtwork || c.EmbyPublicUser {
+		return errors.New("multiuser mode does not support Subsonic, Plex, DLNA, Cast, remote music, public artwork or public users yet")
+	}
+	if err := c.validateWebAuth(); err != nil {
+		return err
 	}
 	if len(c.TokenSecret) < 32 || placeholder(c.TokenSecret) {
 		return errors.New("DIRECTFIN_TOKEN_SECRET must be a private signing secret of at least 32 characters")

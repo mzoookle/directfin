@@ -97,6 +97,9 @@ func TestBrowserAuthentication(t *testing.T) {
 	}
 	call("GET", sessionPath, "", nil, nil, 303)
 	w := call("GET", loginPath, "", nil, nil, 200)
+	if w.Header().Get("Referrer-Policy") != "same-origin" {
+		t.Fatal("login page must preserve same-origin form POST Origin")
+	}
 	nonce := find(w, csrfCookie)
 	checkCookie(nonce)
 	if !strings.Contains(w.Body.String(), nonce.Value) {

@@ -138,6 +138,21 @@ func TestOIDCProviderVerification(t *testing.T) {
 	if _, err := f.provider.exchange(context.Background(), "good", state, nonce); err == nil {
 		t.Fatal("invalid PKCE verifier accepted")
 	}
+	dev := c
+	dev.Origin = "http://127.0.0.1:18096"
+	dev.AllowInsecureHTTP = true
+	devFlow, err := newDiscoveredOIDC(context.Background(), dev, srv.Client().Transport)
+	if err != nil {
+		t.Fatal("HTTP callback origin rejected", err)
+	}
+	devLoc, err := url.Parse(devFlow.provider.authorizationURL(state, nonce, verifier))
+	if err != nil || devLoc.Query().Get("redirect_uri") != dev.Origin+oidcCallbackPath {
+		t.Fatal("incorrect development callback")
+	}
+	dev.Issuer = "http://idp.example.test"
+	if _, err := newDiscoveredOIDC(context.Background(), dev, srv.Client().Transport); err == nil {
+		t.Fatal("development flag accepted insecure issuer")
+	}
 	for _, bad := range []OIDCConfig{{Issuer: "http://idp.example.test", Origin: origin, ClientID: clientID, ClientSecret: clientSecret}, {Issuer: issuer, Origin: "http://directfin.example.test", ClientID: clientID, ClientSecret: clientSecret}, {Issuer: issuer, Origin: origin, ClientID: clientID}} {
 		if _, err := newDiscoveredOIDC(context.Background(), bad, srv.Client().Transport); err == nil {
 			t.Fatal("invalid configuration accepted")

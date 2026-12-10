@@ -18,6 +18,7 @@ import (
 // external HTTPS origin, never from Host, forwarding headers, or a query value.
 type OIDCConfig struct {
 	Issuer, ClientID, ClientSecret, Origin string
+	AllowInsecureHTTP                      bool
 }
 
 type discoveredOIDC struct {
@@ -64,7 +65,7 @@ func NewOIDC(ctx context.Context, c OIDCConfig) (*OIDCFlow, error) {
 	return newDiscoveredOIDC(ctx, c, http.DefaultTransport)
 }
 func newDiscoveredOIDC(ctx context.Context, c OIDCConfig, transport http.RoundTripper) (*OIDCFlow, error) {
-	if _, err := newHandler(nil, c.Origin); err != nil || !safeOIDCURL(c.Issuer, true) || c.ClientID == "" || len(c.ClientID) > 256 || c.ClientSecret == "" || len(c.ClientSecret) > 4096 {
+	if _, err := newHandler(nil, c.Origin, c.AllowInsecureHTTP); err != nil || !safeOIDCURL(c.Issuer, true) || c.ClientID == "" || len(c.ClientID) > 256 || c.ClientSecret == "" || len(c.ClientSecret) > 4096 {
 		return nil, errors.New("invalid OIDC configuration")
 	}
 	client := &http.Client{Timeout: 10 * time.Second, Transport: limitedOIDCTransport{transport}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}

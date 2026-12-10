@@ -14,8 +14,8 @@ type oidcLogin interface {
 
 // NewWithOIDC connects verified callbacks to database-backed web sessions.
 // The live server deliberately does not mount this handler until Phase 3d.
-func NewWithOIDC(service *identity.Service, origin string, flow *OIDCFlow, policy identity.OIDCPolicy, localLogin bool) (*Handler, error) {
-	h, err := New(service, origin)
+func NewWithOIDC(service *identity.Service, origin string, flow *OIDCFlow, policy identity.OIDCPolicy, localLogin bool, allowHTTP ...bool) (*Handler, error) {
+	h, err := New(service, origin, allowHTTP...)
 	if err != nil {
 		return nil, err
 	}
@@ -48,7 +48,7 @@ func (h *Handler) serveOIDC(w http.ResponseWriter, r *http.Request) {
 	// Do not replace an active session (including another tab's login). Account
 	// switching must first sign out. Backend errors must not trigger a fallback.
 	if _, err := h.ResolveRequest(r); err == nil {
-		http.Redirect(w, r, sessionPath, http.StatusSeeOther)
+		http.Redirect(w, r, h.postLoginPath(), http.StatusSeeOther)
 		return
 	} else if !errors.Is(err, identity.ErrUnauthorized) {
 		authError(w, err)
@@ -72,9 +72,9 @@ func (h *Handler) serveOIDC(w http.ResponseWriter, r *http.Request) {
 		authError(w, err)
 		return
 	}
-	cookie(w, sessionCookie, token, identity.WebSessionTTL)
-	clearCookie(w, csrfCookie)
-	http.Redirect(w, r, sessionPath, http.StatusSeeOther)
+	h.cookie(w, sessionCookie, token, identity.WebSessionTTL)
+	h.clearCookie(w, csrfCookie)
+	http.Redirect(w, r, h.postLoginPath(), http.StatusSeeOther)
 }
 
 // Local sign-in and sign-out invalidate pending SSO transactions from that browser.
@@ -82,7 +82,7 @@ func (h *Handler) cancelOIDC(w http.ResponseWriter, r *http.Request) {
 	if h.oidc == nil {
 		return
 	}
-	binding := uniqueCookie(r, oidcCookie)
+	binding := h.readCookie(r, oidcCookie)
 	if !validOIDCValue(binding) {
 		return
 	}
@@ -93,5 +93,5 @@ func (h *Handler) cancelOIDC(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	h.oidc.mu.Unlock()
-	clearCookie(w, oidcCookie)
+	h.clearCookie(w, oidcCookie)
 }

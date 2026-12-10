@@ -154,12 +154,12 @@ func (f *OIDCFlow) Start(w http.ResponseWriter, r *http.Request) {
 	if !h.form(w, r) {
 		return
 	}
-	state, a, err := f.begin(uniqueCookie(r, oidcCookie))
+	state, a, err := f.begin(h.readCookie(r, oidcCookie))
 	if err != nil {
 		http.Error(w, "OIDC authentication unavailable", 503)
 		return
 	}
-	cookie(w, oidcCookie, a.binding, oidcTTL)
+	h.cookie(w, oidcCookie, a.binding, oidcTTL)
 	http.Redirect(w, r, f.provider.authorizationURL(state, a.nonce, a.verifier), http.StatusSeeOther)
 }
 
@@ -179,11 +179,12 @@ func (f *OIDCFlow) Callback(w http.ResponseWriter, r *http.Request) (VerifiedIde
 	if len(states) != 1 {
 		return VerifiedIdentity{}, ErrOIDCRejected
 	}
-	a, ok := f.consume(states[0], uniqueCookie(r, oidcCookie))
+	h := Handler{origin: f.origin}
+	a, ok := f.consume(states[0], h.readCookie(r, oidcCookie))
 	if !ok {
 		return VerifiedIdentity{}, ErrOIDCRejected
 	}
-	clearCookie(w, oidcCookie)
+	h.clearCookie(w, oidcCookie)
 	if issuers, present := q["iss"]; present && (len(issuers) != 1 || issuers[0] != f.issuer) {
 		return VerifiedIdentity{}, ErrOIDCRejected
 	}

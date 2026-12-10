@@ -22,6 +22,7 @@ func Env(k, d string) string {
 
 type Config struct {
 	Multiuser bool
+	WebAuth WebAuthConfig
 	DatabaseDriver, DatabaseURL, DataDir string
 	MusicWorkers                                                                           int
 	CacheDir                                                                               string

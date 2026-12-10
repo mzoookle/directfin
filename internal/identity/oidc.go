@@ -47,6 +47,7 @@ type OIDCPolicy struct {
 	Issuer                   string
 	Provisioning             string // "self" or "linked-only"
 	AllowedGroup, AdminGroup string
+	AllowAllUsers            bool
 }
 
 type OIDCAuthenticator struct {
@@ -56,7 +57,7 @@ type OIDCAuthenticator struct {
 }
 
 func NewOIDCAuthenticator(service *Service, p OIDCPolicy) (*OIDCAuthenticator, error) {
-	if service == nil || !(OIDCKey{p.Issuer, "validation"}).valid() || (p.Provisioning != "self" && p.Provisioning != "linked-only") || (p.Provisioning == "self" && p.AllowedGroup == "") {
+	if service == nil || !(OIDCKey{p.Issuer, "validation"}).valid() || (p.Provisioning != "self" && p.Provisioning != "linked-only") || (p.Provisioning == "self" && p.AllowedGroup == "" && !p.AllowAllUsers) {
 		return nil, ErrInvalid
 	}
 	for _, group := range []string{p.AllowedGroup, p.AdminGroup} {

@@ -64,6 +64,21 @@ func oidcContract(t *testing.T, open func() (Store, error)) {
 			t.Fatal("invalid policy accepted")
 		}
 	}
+	unrestricted, err := NewOIDCAuthenticator(svc, OIDCPolicy{Issuer: issuer, Provisioning: "self", AllowAllUsers: true, AdminGroup: "/directfin"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		suffix string
+		groups []string
+		role   Role
+	}{{"member", nil, RoleMember}, {"admin", []string{"/directfin"}, RoleAdmin}} {
+		claims := OIDCClaims{Key: OIDCKey{issuer, "open-" + tc.suffix + "-" + local.ID}, Username: "open-" + tc.suffix + "-" + local.ID, Groups: tc.groups}
+		principal, token, err := unrestricted.LoginVerified(ctx, claims)
+		if err != nil || principal.Role != tc.role || token == "" {
+			t.Fatal("realm-wide provisioning failed", err)
+		}
+	}
 	c := OIDCClaims{Key: OIDCKey{issuer, "subject-" + local.ID}, Username: "oidc-" + local.ID, Name: "New user", Groups: []string{"/directfin", "/directfin-admin"}}
 	reject := func(a *OIDCAuthenticator, c OIDCClaims) {
 		t.Helper()

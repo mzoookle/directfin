@@ -85,7 +85,7 @@ func newMonitorWithAdapters(c config.Config, store *library.Store, multi *multiu
 		em = adapter
 	}
 	if c.Multiuser && multi != nil {
-		jf, em = multi.jellyfin, multi.emby
+		jf, em, browser = multi.jellyfin, multi.emby, multi.browser
 	}
 	if !c.Multiuser && c.Plex {
 		px = &plex.Adapter{Store: store, Token: c.PlexToken, ServerID: library.ID(c.ServerID + ":plex"), Origin: c.WebOrigin}

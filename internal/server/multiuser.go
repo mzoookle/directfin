@@ -4,6 +4,8 @@ import (
 	"context"
 	"directfin/internal/api/emby"
 	"directfin/internal/api/mediabrowser"
+	webapi "directfin/internal/api/web"
+	"directfin/internal/api/webauth"
 	"directfin/internal/auth"
 	"directfin/internal/config"
 	"directfin/internal/identity"
@@ -16,7 +18,7 @@ import (
 	"time"
 )
 
-type multiuserAdapters struct{ jellyfin, emby http.Handler }
+type multiuserAdapters struct{ jellyfin, emby, browser http.Handler }
 
 func openIdentity(c config.Config) (identity.Store, error) {
 	if !c.Multiuser {
@@ -65,6 +67,33 @@ func buildMultiuserAdapters(c config.Config, lib *library.Store, service *identi
 			return nil, errors.New("could not initialize Emby multiuser adapter")
 		}
 		a.emby = h
+	}
+	if c.Web {
+		var h *webauth.Handler
+		var err error
+		if c.WebAuth.OIDCEnabled {
+			policy := identity.OIDCPolicy{Issuer: c.WebAuth.Issuer, Provisioning: c.WebAuth.Provisioning, AllowedGroup: c.WebAuth.AllowedGroup, AdminGroup: c.WebAuth.AdminGroup, AllowAllUsers: c.WebAuth.AllowAllUsers}
+			if _, err := identity.NewOIDCAuthenticator(service, policy); err != nil {
+				return nil, errors.New("invalid OIDC account policy")
+			}
+			flow, err := webauth.NewOIDC(context.Background(), webauth.OIDCConfig{Issuer: c.WebAuth.Issuer, ClientID: c.WebAuth.ClientID, ClientSecret: c.WebAuth.ClientSecret, Origin: c.WebOrigin, AllowInsecureHTTP: c.WebAuth.AllowInsecureHTTP})
+			if err != nil {
+				return nil, errors.New("OIDC discovery failed; check issuer, TLS and connectivity")
+			}
+			h, err = webauth.NewWithOIDC(service, c.WebOrigin, flow, policy, c.WebAuth.LocalLogin, c.WebAuth.AllowInsecureHTTP)
+			if err != nil {
+				return nil, errors.New("could not initialize OIDC web authentication")
+			}
+		} else {
+			h, err = webauth.New(service, c.WebOrigin, c.WebAuth.AllowInsecureHTTP)
+			if err != nil {
+				return nil, errors.New("could not initialize local web authentication")
+			}
+		}
+		a.browser, err = webapi.NewMultiuserBrowser(lib, h)
+		if err != nil {
+			return nil, err
+		}
 	}
 	return a, nil
 }
