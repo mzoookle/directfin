@@ -1,6 +1,7 @@
 package web
 
 import (
+	"directfin/internal/api/subsonic"
 	"directfin/internal/library"
 	"directfin/internal/streaming"
 	"net/http"
@@ -29,13 +30,42 @@ func musicTrackEntry(m *library.Music, t *library.Track) entry {
 	}
 	return e
 }
+func catalogArtistEntry(a subsonic.CatalogArtist) entry {
+	e := entry{Name: a.Name, Folder: true, Link: musicLink("artist", a.Key()), Kind: "Artist", Detail: "YouTube Music catalog", Remote: true}
+	if a.HasArtwork() {
+		e.Art = "/browse/music-art/" + a.Key()
+	}
+	return e
+}
+func catalogAlbumEntry(a subsonic.CatalogAlbum) entry {
+	e := entry{Name: a.Title + " — " + a.Artist, Folder: true, Link: musicLink("album", a.Key()), Kind: "Album", Detail: "YouTube Music catalog", Remote: true}
+	if a.HasArtwork() {
+		e.Art = "/browse/music-art/" + a.Key()
+	}
+	return e
+}
+func remoteTrackEntry(t subsonic.RemoteTrack) entry {
+	name := t.Title + " — " + t.Artist
+	if t.Album != "" {
+		name += " · " + t.Album
+	}
+	source := "Invidious catalog"
+	if t.Catalog {
+		source = "YouTube Music catalog"
+	}
+	return entry{Name: name, Format: "M4A", MIME: "audio/mp4", URL: "/browse/audio/" + t.ID, Art: "/browse/music-art/" + t.ID, Audio: true, Kind: "Track", Remote: true, Detail: source}
+}
+
 func (a *Adapter) signAudioEntry(e *entry) {
 	if e.Folder || !e.Audio {
 		return
 	}
 	tid := strings.TrimPrefix(e.URL, "/browse/audio/")
 	e.URL = a.audioURL(tid)
-	if a.Cast {
+	if a.Remote.HasCatalog() {
+		e.RadioLink = musicLink("radio", tid)
+	}
+	if a.Cast && !e.Remote {
 		e.CastURL = a.CastBase + e.URL
 		e.CastLink = "/browse/cast?" + url.Values{"track": {tid}}.Encode()
 	}
@@ -77,6 +107,7 @@ func (a *Adapter) searchPage(w http.ResponseWriter, r *http.Request, x *library.
 		key  string
 	}
 	var results []result
+	var localTracks []*library.Track
 	add := func(e entry, key string) { results = append(results, result{e: e, key: key}) }
 	if scope == "video" && x.Items == nil {
 		v.Notice = "Video library is unavailable or still indexing."
@@ -119,7 +150,8 @@ func (a *Adapter) searchPage(w http.ResponseWriter, r *http.Request, x *library.
 				}
 			}
 			for _, t := range m.Tracks {
-				if match(t.Title + " " + t.Artist + " " + t.Album + " " + t.AlbumArtist) {
+				if match(t.Title + " " + t.Artist + " " + t.Album + " " + t.AlbumArtist) || (a.Remote != nil && subsonic.MusicTrackMatches(search, t)) {
+					localTracks = append(localTracks, t)
 					add(musicTrackEntry(m, t), "track:"+t.ID)
 				}
 			}
@@ -132,6 +164,31 @@ func (a *Adapter) searchPage(w http.ResponseWriter, r *http.Request, x *library.
 		}
 		return a < b
 	})
+	if a.Music && a.Remote != nil && x.Music != nil && scope != "video" {
+		v.RemoteMusic = true
+		if v.Notice == "" {
+			v.Notice = "Remote music enabled. Local matches first; streaming results depend on upstream availability."
+		}
+		localArtists, localAlbums := 0, 0
+		for _, hit := range results {
+			if hit.e.Kind == "Artist" {
+				localArtists++
+			}
+			if hit.e.Kind == "Album" {
+				localAlbums++
+			}
+		}
+		ars, als := a.Remote.DiscoverWeb(r.Context(), search, localArtists, localAlbums)
+		for _, ar := range ars[:min(10, len(ars))] {
+			add(catalogArtistEntry(ar), ar.Key())
+		}
+		for _, al := range als[:min(15, len(als))] {
+			add(catalogAlbumEntry(al), al.Key())
+		}
+		for _, hit := range a.Remote.SearchWeb(r.Context(), search, localTracks) {
+			add(remoteTrackEntry(hit), "remote:"+hit.ID)
+		}
+	}
 	offset, _ := strconv.Atoi(q.Get("offset"))
 	offset = max(0, min(offset, len(results)))
 	end := min(offset+60, len(results))
@@ -158,7 +215,7 @@ func (a *Adapter) searchPage(w http.ResponseWriter, r *http.Request, x *library.
 		}
 		v.Entries = append(v.Entries, e)
 	}
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; media-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; media-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 	a.decorateView(x, &v, "")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if r.Method == "GET" {

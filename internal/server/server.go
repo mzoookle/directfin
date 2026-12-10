@@ -51,11 +51,13 @@ func newMonitor(c config.Config, store *library.Store) *metrics.Monitor {
 	creds := auth.New(c.Username, c.Password, c.TokenSecret, library.ID(c.ServerID))
 	limiter := &auth.Limiter{}
 	var jf, em, px, browser, music http.Handler
+	var remote *subsonic.RemoteMusic
 	if c.Subsonic {
-		music = &subsonic.Adapter{Store: store, Credentials: creds, Limiter: limiter, Origin: c.WebOrigin, ScanStatus: func() (bool, int64) { return monitor.MusicScanning.Load(), monitor.MusicLastScan.Load() }}
+		remote = subsonic.NewRemoteMusic(c.InvidiousOrigin, c.RemoteMusicMode, c.YTMusicOrigin)
+		music = &subsonic.Adapter{Store: store, Credentials: creds, Limiter: limiter, Origin: c.WebOrigin, Remote: remote, ScanStatus: func() (bool, int64) { return monitor.MusicScanning.Load(), monitor.MusicLastScan.Load() }}
 	}
 	if c.Web {
-		browser = &webapi.Adapter{Store: store, Credentials: creds, Limiter: limiter, Cast: c.Cast, CastBase: c.CastBase, Music: c.Subsonic}
+		browser = &webapi.Adapter{Store: store, Credentials: creds, Limiter: limiter, Cast: c.Cast, CastBase: c.CastBase, Music: c.Subsonic, Remote: remote}
 	}
 
 	if c.Jellyfin {

@@ -26,12 +26,12 @@ func TestLibraryLayoutCapabilities(t *testing.T) {
 		return w.Body.String()
 	}
 	root := call("/browse/")
-	for _, want := range []string{`class="name" href="/browse/?parent=movies"`, `class="name" href="/browse/?parent=tv"`, `class="name" href="/browse/music"`, `1 movie`, `1 show`, `1 track`, `title="Watch history is not supported"`, `title="Watchlists are not supported"`, `title="Playlists are not supported"`, `title="Playback queues are not supported"`, `Select a file to cast`} {
+	for _, want := range []string{`class="name" href="/browse/?parent=movies"`, `class="name" href="/browse/?parent=tv"`, `class="name" href="/browse/music"`, `1 movie`, `1 show`, `1 track`, `title="Watch history is not supported"`, `title="Watchlists are not supported"`, `title="Playlists are not supported"`, `title="Saved playback queues are not supported"`, `Select a file to cast`} {
 		if !strings.Contains(root, want) {
 			t.Errorf("missing %q", want)
 		}
 	}
-	for _, title := range []string{"Watch history is not supported", "Watchlists are not supported", "Playlists are not supported", "Playback queues are not supported"} {
+	for _, title := range []string{"Watch history is not supported", "Watchlists are not supported", "Playlists are not supported", "Saved playback queues are not supported"} {
 		if !strings.Contains(root, `<button disabled title="`+title+`">`) {
 			t.Errorf("not disabled: %s", title)
 		}
