@@ -80,6 +80,17 @@ func (s *boltStore) mutateMember(ctx context.Context, m adminMutation) error {
 		if err != nil {
 			return err
 		}
+		if m.action == "disable" || m.action == "revoke" || m.action == "reset" {
+			for _, name := range [][]byte{subsonicBucket, subsonicKeysBucket} {
+				b := tx.Bucket(name)
+				if b == nil {
+					return ErrInvalid
+				}
+				if err := b.Delete([]byte(target.ID)); err != nil {
+					return err
+				}
+			}
+		}
 		return writeBoltUser(users, target)
 	})
 }

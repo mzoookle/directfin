@@ -69,5 +69,13 @@ func (s *postgresStore) mutateMember(ctx context.Context, m adminMutation) error
 	if err != nil {
 		return err
 	}
+	if m.action == "disable" || m.action == "revoke" || m.action == "reset" {
+		if _, err = tx.ExecContext(ctx, `DELETE FROM directfin_identity_subsonic WHERE user_id=$1`, target.ID); err != nil {
+			return err
+		}
+		if _, err = tx.ExecContext(ctx, `DELETE FROM directfin_identity_subsonic_keys WHERE user_id=$1`, target.ID); err != nil {
+			return err
+		}
+	}
 	return tx.Commit()
 }

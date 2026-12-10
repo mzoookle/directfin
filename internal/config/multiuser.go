@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
@@ -16,6 +17,9 @@ func (c *Config) loadMultiuser() error {
 	}
 	if err = c.loadWebAuth(); err != nil {
 		return err
+	}
+	if c.Subsonic {
+		c.SubsonicEncryptionKey = os.Getenv("DIRECTFIN_SUBSONIC_ENCRYPTION_KEY")
 	}
 	if err = c.ValidateMultiuser(); err != nil {
 		return err
@@ -71,8 +75,22 @@ func (c Config) ValidateMultiuser() error {
 	if !c.Jellyfin && !c.Emby && !c.Web {
 		return errors.New("multiuser mode requires Jellyfin, Emby or Web")
 	}
-	if c.Subsonic || c.Plex || c.DLNA || c.Cast || c.InvidiousOrigin != "" || c.YTMusicOrigin != "" || c.PublicArtwork || c.EmbyPublicUser {
-		return errors.New("multiuser mode does not support Subsonic, Plex, DLNA, Cast, remote music, public artwork or public users yet")
+	if c.Plex || c.DLNA || c.Cast || c.InvidiousOrigin != "" || c.YTMusicOrigin != "" || c.PublicArtwork || c.EmbyPublicUser {
+		return errors.New("multiuser mode does not support Plex, DLNA, Cast, remote music, public artwork or public users yet")
+	}
+	if c.Subsonic {
+		if !c.Web {
+			return errors.New("multiuser Subsonic authentication preview requires DIRECTFIN_API_WEB=true")
+		}
+		key, err := hex.DecodeString(c.SubsonicEncryptionKey)
+		var nonzero byte
+		for _, b := range key {
+			nonzero |= b
+		}
+		clear(key)
+		if err != nil || len(c.SubsonicEncryptionKey) != 64 || nonzero == 0 || strings.EqualFold(c.SubsonicEncryptionKey, c.TokenSecret) {
+			return errors.New("DIRECTFIN_SUBSONIC_ENCRYPTION_KEY must be an independent nonzero 32-byte hex key")
+		}
 	}
 	if err := c.validateWebAuth(); err != nil {
 		return err

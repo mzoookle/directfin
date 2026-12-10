@@ -4,6 +4,7 @@ import (
 	"context"
 	"directfin/internal/api/emby"
 	"directfin/internal/api/mediabrowser"
+	"directfin/internal/api/subsonic"
 	webapi "directfin/internal/api/web"
 	"directfin/internal/api/webauth"
 	"directfin/internal/auth"
@@ -18,7 +19,7 @@ import (
 	"time"
 )
 
-type multiuserAdapters struct{ jellyfin, emby, browser http.Handler }
+type multiuserAdapters struct{ jellyfin, emby, browser, music http.Handler }
 
 func openIdentity(c config.Config) (identity.Store, error) {
 	if !c.Multiuser {
@@ -53,6 +54,18 @@ func buildMultiuserAdapters(c config.Config, lib *library.Store, service *identi
 		return nil, err
 	}
 	a := &multiuserAdapters{}
+	var musicCredentials *identity.SubsonicCredentials
+	if c.Subsonic {
+		var err error
+		musicCredentials, err = identity.NewSubsonicCredentials(service, c.SubsonicEncryptionKey)
+		if err != nil {
+			return nil, errors.New("could not initialize multiuser music credentials")
+		}
+		a.music, err = subsonic.NewMultiuserAuthPreview(musicCredentials, c.WebOrigin)
+		if err != nil {
+			return nil, err
+		}
+	}
 	creds := auth.Credentials{ServerID: library.ID(c.ServerID)}
 	if c.Jellyfin {
 		h, err := mediabrowser.NewMultiuserAdapterWithGrants(&mediabrowser.Adapter{Store: lib, Credentials: creds, Origin: c.WebOrigin, Debug: c.Debug, SignedSourceIDs: c.JellyfinSignedSourceIDs}, service, c.TokenSecret)
@@ -95,6 +108,11 @@ func buildMultiuserAdapters(c config.Config, lib *library.Store, service *identi
 		}
 		if err := h.EnableAdmin(); err != nil {
 			return nil, err
+		}
+		if musicCredentials != nil {
+			if err := h.EnableMusicCredentials(musicCredentials); err != nil {
+				return nil, err
+			}
 		}
 		a.browser, err = webapi.NewMultiuserBrowser(lib, h)
 		if err != nil {
