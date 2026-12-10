@@ -1,0 +1,127 @@
+package identity
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
+	_ "github.com/jackc/pgx/v5/stdlib"
+)
+
+type postgresStore struct{ db *sql.DB }
+
+// OpenPostgres expects a dedicated database and least-privilege service role.
+// The supplied DSN should specify verified TLS for remote databases.
+func OpenPostgres(ctx context.Context, dsn string) (Store, error) {
+	if dsn == "" {
+		return nil, ErrInvalid
+	}
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		return nil, fmt.Errorf("invalid identity database configuration")
+	}
+	db.SetMaxOpenConns(4)
+	db.SetMaxIdleConns(2)
+	db.SetConnMaxLifetime(30 * time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if err = db.PingContext(ctx); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("identity database unavailable")
+	}
+	if err = migratePostgres(ctx, db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("identity schema initialization failed: %w", err)
+	}
+	return &postgresStore{db}, nil
+}
+func migratePostgres(ctx context.Context, db *sql.DB) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(721421026)`); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS directfin_identity_schema (singleton boolean PRIMARY KEY CHECK (singleton), version integer NOT NULL)`); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO directfin_identity_schema(singleton,version) VALUES(true,1) ON CONFLICT DO NOTHING`); err != nil {
+		return err
+	}
+	var version int
+	if err = tx.QueryRowContext(ctx, `SELECT version FROM directfin_identity_schema WHERE singleton`).Scan(&version); err != nil {
+		return err
+	}
+	if version != 1 {
+		return fmt.Errorf("unsupported identity schema")
+	}
+	if _, err = tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS directfin_identity_users (
+ id text PRIMARY KEY, username text NOT NULL UNIQUE, display_name text NOT NULL,
+ role text NOT NULL CHECK(role IN ('member','admin')), disabled boolean NOT NULL,
+ password_hash text NOT NULL, revision bigint NOT NULL CHECK(revision > 0))`); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+func (s *postgresStore) Close() error { return s.db.Close() }
+func (s *postgresStore) Create(ctx context.Context, u User) error {
+	if err := validateUser(u); err != nil {
+		return err
+	}
+	if u.Revision != 1 {
+		return ErrInvalid
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO directfin_identity_users(id,username,display_name,role,disabled,password_hash,revision) VALUES($1,$2,$3,$4,$5,$6,$7)`, u.ID, u.Username, u.DisplayName, string(u.Role), u.Disabled, u.PasswordHash, u.Revision)
+	var pe *pgconn.PgError
+	if errors.As(err, &pe) && pe.Code == "23505" {
+		return ErrConflict
+	}
+	return err
+}
+
+const userColumns = `id,username,display_name,role,disabled,password_hash,revision`
+
+func scanUser(row *sql.Row) (User, error) {
+	var u User
+	var role string
+	err := row.Scan(&u.ID, &u.Username, &u.DisplayName, &role, &u.Disabled, &u.PasswordHash, &u.Revision)
+	if errors.Is(err, sql.ErrNoRows) {
+		return User{}, ErrNotFound
+	}
+	if err != nil {
+		return User{}, err
+	}
+	u.Role = Role(role)
+	if err = validateUser(u); err != nil {
+		return User{}, err
+	}
+	return u, nil
+}
+func (s *postgresStore) ByID(ctx context.Context, id string) (User, error) {
+	return scanUser(s.db.QueryRowContext(ctx, `SELECT `+userColumns+` FROM directfin_identity_users WHERE id=$1`, id))
+}
+func (s *postgresStore) ByUsername(ctx context.Context, name string) (User, error) {
+	return scanUser(s.db.QueryRowContext(ctx, `SELECT `+userColumns+` FROM directfin_identity_users WHERE username=$1`, NormalizeUsername(name)))
+}
+func (s *postgresStore) Update(ctx context.Context, u User) (User, error) {
+	if err := validateUser(u); err != nil {
+		return User{}, err
+	}
+	updated, err := scanUser(s.db.QueryRowContext(ctx, `UPDATE directfin_identity_users SET display_name=$1,role=$2,disabled=$3,password_hash=$4,revision=revision+1 WHERE id=$5 AND username=$6 AND revision=$7 RETURNING `+userColumns, u.DisplayName, string(u.Role), u.Disabled, u.PasswordHash, u.ID, u.Username, u.Revision))
+	if !errors.Is(err, ErrNotFound) {
+		return updated, err
+	}
+	current, e := s.ByID(ctx, u.ID)
+	if e != nil {
+		return User{}, e
+	}
+	if current.Username != u.Username {
+		return User{}, ErrInvalid
+	}
+	return User{}, ErrConflict
+}
