@@ -301,6 +301,13 @@ func (a *Adapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		failure(w, q, 40, "Wrong username or password")
 		return
 	}
+	a.serveCommands(w, r, q, cmd)
+}
+
+// serveCommands is an internal dispatch boundary. Callers must authenticate
+// before entering it, except for the explicitly public extension discovery.
+// The multiuser adapter also enforces a read-only command allowlist.
+func (a *Adapter) serveCommands(w http.ResponseWriter, r *http.Request, q url.Values, cmd string) {
 	x := a.Store.Load()
 	var m *library.Music
 	if x != nil {

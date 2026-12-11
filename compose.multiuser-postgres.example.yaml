@@ -1,0 +1,24 @@
+# Existing PostgreSQL service; configure DIRECTFIN_DATABASE_URL in .env.multiuser.
+# docker compose --env-file .env.multiuser -f compose.multiuser-postgres.example.yaml up -d
+services:
+  directfin:
+    image: ${DIRECTFIN_IMAGE:-ghcr.io/mzoookle/directfin:1.3.0}
+    restart: unless-stopped
+    env_file: .env.multiuser
+    environment:
+      DIRECTFIN_MULTIUSER_ENABLED: "true"
+      DIRECTFIN_DATABASE_DRIVER: postgres
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    stop_grace_period: 40s
+    volumes:
+      - /path/to/movies:/media/movies:ro
+      - /path/to/tv:/media/tv:ro
+      - /path/to/music:/media/music:ro
+      # - /path/to/directfin-cache:/cache:rw
+    ports:
+      - "127.0.0.1:8096:8096"
+      # - "127.0.0.1:8097:8097"
+    # Attach to your existing private database network if required.
+    # No database container or database port is published by this example.

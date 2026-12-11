@@ -10,6 +10,7 @@ import (
 	webapi "directfin/internal/api/web"
 	"directfin/internal/auth"
 	"directfin/internal/config"
+	"directfin/internal/identity"
 	"directfin/internal/library"
 	"directfin/internal/metrics"
 	"directfin/internal/scanner"
@@ -28,6 +29,13 @@ import (
 )
 
 func Main() {
+	if len(os.Args) > 1 && os.Args[1] == "user" {
+		if err := userCommand(os.Args[2:], os.Stdin); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "healthcheck" {
 		healthcheck()
 		return
@@ -47,34 +55,52 @@ func Main() {
 type dlnaContextKey struct{}
 
 func newMonitor(c config.Config, store *library.Store) *metrics.Monitor {
+	return newMonitorWithAdapters(c, store, nil)
+}
+
+func newMonitorWithAdapters(c config.Config, store *library.Store, multi *multiuserAdapters) *metrics.Monitor {
 	monitor := &metrics.Monitor{Store: store, Handler: http.NotFoundHandler(), MetricsToken: c.MetricsToken, MusicRequired: c.Subsonic, VideoRequired: c.Jellyfin || c.Emby || c.Plex || c.DLNA || c.Web}
-	creds := auth.New(c.Username, c.Password, c.TokenSecret, library.ID(c.ServerID))
+	creds := auth.Credentials{}
+	if !c.Multiuser {
+		creds = auth.New(c.Username, c.Password, c.TokenSecret, library.ID(c.ServerID))
+	}
 	limiter := &auth.Limiter{}
 	var jf, em, px, browser, music http.Handler
 	var remote *subsonic.RemoteMusic
-	if c.Subsonic {
+	if !c.Multiuser && c.Subsonic {
 		remote = subsonic.NewRemoteMusic(c.InvidiousOrigin, c.RemoteMusicMode, c.YTMusicOrigin)
 		music = &subsonic.Adapter{Store: store, Credentials: creds, Limiter: limiter, Origin: c.WebOrigin, Remote: remote, ScanStatus: func() (bool, int64) { return monitor.MusicScanning.Load(), monitor.MusicLastScan.Load() }}
 	}
-	if c.Web {
+	if !c.Multiuser && c.Web {
 		browser = &webapi.Adapter{Store: store, Credentials: creds, Limiter: limiter, Cast: c.Cast, CastBase: c.CastBase, Music: c.Subsonic, Remote: remote}
 	}
 
-	if c.Jellyfin {
+	if !c.Multiuser && c.Jellyfin {
 		jf = &jellyfin.Adapter{Store: store, Credentials: creds, Origin: c.WebOrigin, Debug: c.Debug, SharedLimiter: limiter, PublicArtwork: c.PublicArtwork, SignedSourceIDs: c.JellyfinSignedSourceIDs}
 	}
-	if c.Emby {
+	if !c.Multiuser && c.Emby {
 		adapter := emby.New(store, creds, c.WebOrigin, c.Debug, limiter)
 		adapter.PublicUser = c.EmbyPublicUser
 		adapter.PublicArtwork = c.PublicArtwork
 		em = adapter
 	}
-	if c.Plex {
+	if c.Multiuser && multi != nil {
+		jf, em, browser, music = multi.jellyfin, multi.emby, multi.browser, multi.music
+		if scanner, ok := music.(interface{ SetScanStatus(func() (bool, int64)) }); ok {
+			scanner.SetScanStatus(func() (bool, int64) { return monitor.MusicScanning.Load(), monitor.MusicLastScan.Load() })
+		}
+	}
+	if !c.Multiuser && c.Plex {
 		px = &plex.Adapter{Store: store, Token: c.PlexToken, ServerID: library.ID(c.ServerID + ":plex"), Origin: c.WebOrigin}
 	}
 	monitor.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if d, ok := r.Context().Value(dlnaContextKey{}).(*dlna.Adapter); ok {
+		if d, ok := r.Context().Value(dlnaContextKey{}).(*dlna.Adapter); ok && !c.Multiuser {
 			d.ServeHTTP(w, r)
+			return
+		}
+		if browser != nil && browserRootRequest(r) {
+			w.Header().Add("Vary", "Accept")
+			http.Redirect(w, r, "/browse/", http.StatusSeeOther)
 			return
 		}
 		path := strings.TrimPrefix(r.URL.Path, "/")
@@ -145,6 +171,9 @@ func newMonitor(c config.Config, store *library.Store) *metrics.Monitor {
 				return "library"
 			}
 		case "browse", "dlna":
+			if strings.HasPrefix(p, "/browse/cast-receiver/") {
+				return castRouteFamily(p)
+			}
 			if strings.HasPrefix(path, "browse/audio/") {
 				return "audio"
 			}
@@ -194,7 +223,20 @@ func Run() error {
 		return e
 	}
 	store := &library.Store{}
-	monitor := newMonitor(c, store)
+	var multi *multiuserAdapters
+	if c.Multiuser {
+		db, err := openIdentity(c)
+		if err != nil {
+			return err
+		}
+		defer db.Close()
+		multi, err = buildMultiuserAdapters(c, store, identity.NewService(db))
+		if err != nil {
+			return err
+		}
+		slog.Info("multiuser authentication enabled", "driver", c.DatabaseDriver)
+	}
+	monitor := newMonitorWithAdapters(c, store, multi)
 	slog.Info("API configuration", "jellyfin", c.Jellyfin, "emby", c.Emby, "plex", c.Plex, "dlna", c.DLNA, "web", c.Web, "cast", c.Cast, "subsonic", c.Subsonic)
 	if c.Cast {
 		slog.Info("Cast media origin", "origin", c.CastBase)
