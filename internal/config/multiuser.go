@@ -75,8 +75,13 @@ func (c Config) ValidateMultiuser() error {
 	if !c.Jellyfin && !c.Emby && !c.Web {
 		return errors.New("multiuser mode requires Jellyfin, Emby or Web")
 	}
-	if c.Plex || c.DLNA || c.Cast || c.PublicArtwork || c.EmbyPublicUser {
-		return errors.New("multiuser mode does not support Plex, DLNA, Cast, public artwork or public users yet")
+	if c.Plex || c.DLNA || c.PublicArtwork || c.EmbyPublicUser {
+		return errors.New("multiuser mode does not support Plex, DLNA, public artwork or public users yet")
+	}
+	if c.Cast {
+		if base, err := baseURL(c.CastBase); !c.Web || err != nil || base != c.CastBase {
+			return errors.New("multiuser Cast requires Web and a valid DIRECTFIN_CAST_MEDIA_BASE_URL")
+		}
 	}
 	if c.InvidiousOrigin != "" || c.YTMusicOrigin != "" {
 		if !c.Subsonic || c.InvidiousOrigin == "" {

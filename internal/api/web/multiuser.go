@@ -19,6 +19,8 @@ type multiuserBrowser struct {
 	music      bool
 	remote     *subsonic.RemoteMusic
 	videoViews library.VideoViewCache
+	castGrants *identity.CastGrants
+	castBase   string
 }
 
 func NewMultiuserBrowser(store *library.Store, auth *webauth.Handler) (http.Handler, error) {
@@ -42,6 +44,14 @@ func (b *multiuserBrowser) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
 	p := r.URL.Path
+	if strings.HasPrefix(p, castReceiverPrefix) {
+		if b.castGrants == nil {
+			http.NotFound(w, r)
+			return
+		}
+		b.serveCastReceiver(w, r)
+		return
+	}
 	if strings.HasPrefix(p, "/browse/auth/") {
 		b.auth.ServeHTTP(w, r)
 		return
@@ -53,7 +63,8 @@ func (b *multiuserBrowser) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	musicRoute := b.music && (p == "/browse/music" || strings.HasPrefix(p, "/browse/audio/") || strings.HasPrefix(p, "/browse/music-art/"))
-	page := p == "/browse" || p == "/browse/" || (musicRoute && p == "/browse/music" && r.URL.Query().Get("kind") != "lyrics")
+	castPage := b.castGrants != nil && p == "/browse/cast"
+	page := castPage || p == "/browse" || p == "/browse/" || (musicRoute && p == "/browse/music" && r.URL.Query().Get("kind") != "lyrics")
 	if !page && !musicRoute && !strings.HasPrefix(p, "/browse/art/") && !strings.HasPrefix(p, "/browse/media/") {
 		http.NotFound(w, r)
 		return
@@ -102,7 +113,7 @@ func (b *multiuserBrowser) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	// No legacy credentials, Cast or public artwork are copied. Every request
+	// No legacy credentials or public artwork are copied. Every request
 	// (including a seek) must resolve the browser session again. Do not pass
 	// incoming account headers into the library/provider dispatcher.
 	clean := r.Clone(r.Context())
@@ -124,7 +135,11 @@ func (b *multiuserBrowser) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	(&Adapter{Store: view, sessionUser: principal.Username, Music: music, Remote: remote}).ServeHTTP(privateBrowserWriter{w}, clean)
+	if castPage {
+		b.serveCastController(w, r, view.Load(), remote, music)
+		return
+	}
+	(&Adapter{Store: view, sessionUser: principal.Username, Music: music, Remote: remote, Cast: b.castGrants != nil && page, CastBase: b.castBase}).ServeHTTP(privateBrowserWriter{w}, clean)
 }
 
 // Media helpers may replace Cache-Control for artwork. Force no-store at the

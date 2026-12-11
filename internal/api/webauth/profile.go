@@ -18,6 +18,7 @@ type profileBackend interface {
 type profileConfig struct {
 	backend        profileBackend
 	jellyfin, emby bool
+	castBase       string
 }
 
 // EnableProfile is called once at startup. URLs come only from the configured
@@ -43,7 +44,7 @@ func (h *Handler) connections() []connection {
 		{"Web", h.origin + "/browse/", "Browser login", true},
 		{Name: "Subsonic / OpenSubsonic", URL: h.origin, Detail: "Music app password or API key", Enabled: h.music != nil},
 		{Name: "Plex", Detail: "Not yet available in multiuser mode"},
-		{Name: "Chromecast", Detail: "Not yet available in multiuser mode"},
+		{Name: "Chromecast", URL: h.profile.castBase, Detail: "Browser Cast controller; receiver links expire and are session-bound", Enabled: h.profile.castBase != ""},
 		{Name: "DLNA", Detail: "Not yet available in multiuser mode"},
 	}
 }

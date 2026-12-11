@@ -119,7 +119,15 @@ func buildMultiuserAdapters(c config.Config, lib *library.Store, service *identi
 				return nil, err
 			}
 		}
-		a.browser, err = webapi.NewMultiuserBrowserWithMusic(lib, h, c.Subsonic, remote)
+		if c.Cast {
+			grants, e := identity.NewCastGrants(service, c.TokenSecret)
+			if e != nil {
+				return nil, e
+			}
+			a.browser, err = webapi.NewMultiuserBrowserWithCast(lib, h, c.Subsonic, remote, grants, c.CastBase)
+		} else {
+			a.browser, err = webapi.NewMultiuserBrowserWithMusic(lib, h, c.Subsonic, remote)
+		}
 		if err != nil {
 			return nil, err
 		}
