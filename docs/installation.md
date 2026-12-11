@@ -2,6 +2,8 @@
 
 Directfin serves original local media files on Linux (AMD64 or ARM64). It does not transcode, remux or include the official Jellyfin/Emby/Plex web interfaces. Optional hybrid music adds on-demand remote metadata and audio, without changing local playback. See the [client compatibility table](../README.md#client-compatibility--read-before-connecting) before choosing an adapter.
 
+For v1.3.0 individual accounts, choose the [multiuser guide](multiuser.md) and its separate Compose/Incus examples. The commands below are for the default single-user mode unless explicitly noted.
+
 ## Docker Compose (recommended)
 
 Download `compose.example.yaml` and `.env.example` from the matching [release source archive](https://github.com/mzoookle/directfin/releases), or clone the repository and check out the desired release tag. These instructions assume the official repository and container package have been made public and a stable release has been published. Before that, use an existing exact RC tag and authenticate to GHCR if necessary.
@@ -11,6 +13,7 @@ In a dedicated deployment directory containing the two example files:
 ```sh
 umask 077
 cp .env.example .env
+cp compose.example.yaml compose.yaml
 chmod 600 .env
 openssl rand -hex 32
 ```
@@ -127,6 +130,6 @@ docker compose exec directfin /directfin --version
 curl -f http://127.0.0.1:8096/readyz
 ```
 
-Check playback and metrics; in-progress streams may be interrupted during upgrades. To roll back, restore the previous exact image reference and recreate the service. Cache is optional and can be rebuilt (stop Directfin before deleting cache files). No database migration is needed. Do not remove or change media directories during an upgrade. See [configuration](configuration.md#operations) for health endpoints, logs and scan behavior.
+Check playback and metrics; in-progress streams may be interrupted during upgrades. To roll back, restore the previous exact image reference and recreate the service. Cache is optional and can be rebuilt (stop Directfin before deleting cache files). No database migration is needed in single-user mode. Multiuser schema v7 requires a separate identity backup and a compatible binary; see [upgrade and rollback](multiuser.md#upgrade-and-rollback). Do not remove or change media directories during an upgrade. See [configuration](configuration.md#operations) for health endpoints, logs and scan behavior.
 
 The official source archives are available with each release; see [AGPL source availability](source-availability.md) for distributing or hosting modified versions.

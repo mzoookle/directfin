@@ -51,7 +51,7 @@ function safeCode(error) {
 }
 function receiverURL(button) {
   const u = new URL(button.dataset.url);
-  if (!['http:', 'https:'].includes(u.protocol) || !['/browse/media/', '/browse/audio/'].some(prefix => u.pathname.startsWith(prefix)) || !u.searchParams.has('grant')) throw new Error('Invalid media URL');
+  if (!['http:', 'https:'].includes(u.protocol) || !['/browse/media/', '/browse/audio/', '/browse/cast-receiver/movie/', '/browse/cast-receiver/episode/', '/browse/cast-receiver/local-audio/', '/browse/cast-receiver/remote-audio/'].some(prefix => u.pathname.startsWith(prefix)) || !u.searchParams.has('grant')) throw new Error('Invalid media URL');
   return u;
 }
 document.querySelectorAll('button.cast').forEach(b => b.addEventListener('click', async () => {
@@ -67,7 +67,7 @@ document.querySelectorAll('button.cast').forEach(b => b.addEventListener('click'
     const media = new chrome.cast.media.MediaInfo(u.href, b.dataset.type);
     media.contentUrl = u.href;
     media.streamType = chrome.cast.media.StreamType.BUFFERED;
-    if (u.pathname.startsWith('/browse/audio/')) {
+    if (['/browse/audio/', '/browse/cast-receiver/local-audio/', '/browse/cast-receiver/remote-audio/'].some(prefix => u.pathname.startsWith(prefix))) {
       media.metadata = new chrome.cast.media.MusicTrackMediaMetadata();
       media.metadata.artist = b.dataset.artist;
       media.metadata.albumName = b.dataset.album;
@@ -77,7 +77,7 @@ document.querySelectorAll('button.cast').forEach(b => b.addEventListener('click'
       }
       if (b.dataset.art) {
         const art = new URL(b.dataset.art);
-        if (art.origin === u.origin && art.pathname.startsWith('/browse/cast-art/') && art.searchParams.has('grant')) media.metadata.images = [new chrome.cast.Image(art.href)];
+        if (art.origin === u.origin && ['/browse/cast-art/', '/browse/cast-receiver/local-artwork/', '/browse/cast-receiver/remote-artwork/'].some(prefix => art.pathname.startsWith(prefix)) && art.searchParams.has('grant')) media.metadata.images = [new chrome.cast.Image(art.href)];
       }
     } else {
       media.metadata = new chrome.cast.media.GenericMediaMetadata();
