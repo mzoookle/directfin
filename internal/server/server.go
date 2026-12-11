@@ -166,6 +166,9 @@ func newMonitorWithAdapters(c config.Config, store *library.Store, multi *multiu
 				return "library"
 			}
 		case "browse", "dlna":
+			if strings.HasPrefix(p, "/browse/cast-receiver/") {
+				return castRouteFamily(p)
+			}
 			if strings.HasPrefix(path, "browse/audio/") {
 				return "audio"
 			}

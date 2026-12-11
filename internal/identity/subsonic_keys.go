@@ -106,7 +106,7 @@ func (s *SubsonicCredentials) AuthenticateMusic(ctx context.Context, q url.Value
 		if !ok || !idPattern.MatchString(id) || !digestPattern.MatchString(secret) {
 			return Principal{}, ErrSubsonicKey
 		}
-		u, _, stored, err := store.subsonicLogin(ctx, "", id)
+		u, _, stored, err := s.readMusicLogin(ctx, store, "", id)
 		if errors.Is(err, ErrNotFound) {
 			return Principal{}, ErrSubsonicKey
 		}
@@ -157,7 +157,7 @@ func (s *SubsonicCredentials) AuthenticateMusic(ctx context.Context, q url.Value
 		}
 	}
 	defer clear(provided)
-	u, record, _, err := store.subsonicLogin(ctx, username, "")
+	u, record, _, err := s.readMusicLogin(ctx, store, username, "")
 	if errors.Is(err, ErrNotFound) {
 		return Principal{}, ErrUnauthorized
 	}
@@ -188,4 +188,22 @@ func (s *SubsonicCredentials) AuthenticateMusic(ctx context.Context, q url.Value
 		}
 	}
 	return principal(u), nil
+}
+
+// Share admission with web/video session and permission reads. Only the
+// database lookup is gated; credential comparisons and media I/O are outside it.
+func (s *SubsonicCredentials) readMusicLogin(ctx context.Context, store subsonicLoginStore, username, id string) (User, []byte, []byte, error) {
+	ctx, done, err := s.service.beginAuthRead(ctx)
+	if err != nil {
+		return User{}, nil, nil, err
+	}
+	defer done()
+	u, encrypted, digest, err := store.subsonicLogin(ctx, username, id)
+	if err != nil {
+		return User{}, nil, nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return User{}, nil, nil, err
+	}
+	return u, encrypted, digest, nil
 }

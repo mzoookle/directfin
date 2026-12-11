@@ -97,7 +97,12 @@ func (b *multiuserBrowser) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		http.Error(w, "Authentication unavailable", http.StatusServiceUnavailable)
+		if errors.Is(err, identity.ErrBusy) {
+			w.Header().Set("Retry-After", "2")
+			http.Error(w, "Authentication temporarily unavailable", 429)
+		} else {
+			http.Error(w, "Authentication unavailable", http.StatusServiceUnavailable)
+		}
 		return
 	}
 	if principal.ID == "" || principal.Username == "" {
@@ -108,6 +113,9 @@ func (b *multiuserBrowser) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil || !mask.Valid() {
 		if errors.Is(err, identity.ErrUnauthorized) {
 			http.Error(w, "Unauthorized", 401)
+		} else if errors.Is(err, identity.ErrBusy) {
+			w.Header().Set("Retry-After", "2")
+			http.Error(w, "Authorization temporarily unavailable", 429)
 		} else {
 			http.Error(w, "Authorization unavailable", 503)
 		}

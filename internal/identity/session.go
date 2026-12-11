@@ -67,16 +67,17 @@ func principal(u User) Principal {
 // Service is shared by all adapters. Instantiate once per server, not per
 // request. The limiter is process-local (not a distributed rate limiter).
 type Service struct {
-	store   Store
-	slots   chan struct{}
-	mu      sync.Mutex
-	credits float64
-	last    time.Time
-	now     func() time.Time
+	store     Store
+	slots     chan struct{}
+	readSlots chan struct{}
+	mu        sync.Mutex
+	credits   float64
+	last      time.Time
+	now       func() time.Time
 }
 
 func NewService(store Store) *Service {
-	return &Service{store: store, slots: make(chan struct{}, 2), credits: 20, last: time.Now(), now: time.Now}
+	return &Service{store: store, slots: make(chan struct{}, 2), readSlots: make(chan struct{}, maxAuthReads), credits: 20, last: time.Now(), now: time.Now}
 }
 func (s *Service) admit() bool {
 	s.mu.Lock()
@@ -185,6 +186,11 @@ func (s *Service) Resolve(ctx context.Context, protocol, token string) (Principa
 
 // resolveSession is also used by signed playback grants after signature validation.
 func (s *Service) resolveSession(ctx context.Context, protocol, id, digest string) (Principal, error) {
+	ctx, done, err := s.beginAuthRead(ctx)
+	if err != nil {
+		return Principal{}, err
+	}
+	defer done()
 	rec, err := s.store.BySession(ctx, id, digest)
 	if errors.Is(err, ErrNotFound) {
 		return Principal{}, ErrUnauthorized
@@ -202,7 +208,10 @@ func (s *Service) resolveSession(ctx context.Context, protocol, id, digest strin
 	if err != nil {
 		return Principal{}, err
 	}
-	if u.Disabled || u.Revision != rec.Revision {
+	if err := ctx.Err(); err != nil {
+		return Principal{}, err
+	}
+	if u.ID != id || u.Disabled || u.Revision != rec.Revision || rec.Expires <= s.now().Unix() {
 		return Principal{}, ErrUnauthorized
 	}
 	return principal(u), nil

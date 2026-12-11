@@ -115,6 +115,9 @@ func (a *multiuserAuthPreview) ServeHTTP(w http.ResponseWriter, r *http.Request)
 	}()
 	if err != nil {
 		switch {
+		case errors.Is(err, identity.ErrBusy):
+			w.Header().Set("Retry-After", "2")
+			http.Error(w, "Authentication temporarily unavailable", 429)
 		case errors.Is(err, identity.ErrUnauthorized), errors.Is(err, identity.ErrSubsonicConflict), errors.Is(err, identity.ErrSubsonicKey):
 			if !a.failures.Allow() {
 				w.Header().Set("Retry-After", "2")
@@ -150,6 +153,9 @@ func (a *multiuserAuthPreview) ServeHTTP(w http.ResponseWriter, r *http.Request)
 		if err != nil || !mask.Valid() {
 			if errors.Is(err, identity.ErrUnauthorized) {
 				failure(w, q, 40, "Wrong username or password")
+			} else if errors.Is(err, identity.ErrBusy) {
+				w.Header().Set("Retry-After", "2")
+				http.Error(w, "Authorization temporarily unavailable", 429)
 			} else {
 				http.Error(w, "Authorization unavailable", 503)
 			}

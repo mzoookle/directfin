@@ -56,5 +56,20 @@ func (s *Service) LibraryAccess(ctx context.Context, p Principal) (LibraryPermis
 	if !ok {
 		return 0, ErrInvalid
 	}
-	return store.libraryPermissions(ctx, p)
+	ctx, done, err := s.beginAuthRead(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer done()
+	mask, err := store.libraryPermissions(ctx, p)
+	if err != nil {
+		return 0, err
+	}
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	if !mask.Valid() {
+		return 0, ErrInvalid
+	}
+	return mask, nil
 }
