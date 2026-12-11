@@ -72,8 +72,11 @@ func (a *Adapter) signAudioEntry(e *entry) {
 }
 func (a *Adapter) videoEntry(i *library.Item, f, art string) entry {
 	sid := library.ID(f)
-	grant := a.Credentials.StreamGrantFor("web", i.ID, sid, time.Now().Add(12*time.Hour))
-	path := "/browse/media/" + i.ID + "/" + sid + "?grant=" + url.QueryEscape(grant)
+	path := "/browse/media/" + i.ID + "/" + sid
+	if a.sessionUser == "" {
+		grant := a.Credentials.StreamGrantFor("web", i.ID, sid, time.Now().Add(12*time.Hour))
+		path += "?grant=" + url.QueryEscape(grant)
+	}
 	name := i.Name
 	if len(i.Files) > 1 {
 		name += " — " + filepath.Base(f)
@@ -99,7 +102,7 @@ func (a *Adapter) searchPage(w http.ResponseWriter, r *http.Request, x *library.
 	}
 	needle := strings.ToLower(search)
 	match := func(s string) bool { return strings.Contains(strings.ToLower(s), needle) }
-	v := view{Title: "Search results", Search: search, SearchAction: "/browse/", Cast: a.Cast, CastBase: a.CastBase, Music: a.Music, Mixed: true}
+	v := view{AccountUser: a.sessionUser, Title: "Search results", Search: search, SearchAction: "/browse/", Cast: a.Cast, CastBase: a.CastBase, Music: a.Music, Mixed: true}
 	type result struct {
 		e    entry
 		item *library.Item

@@ -33,6 +33,10 @@ type Adapter struct {
 	Remote      *subsonic.RemoteMusic
 	Cast        bool
 	CastBase    string
+	// Set only on a request-local adapter after cookie authentication.
+	sessionUser  string
+	accountCSRF  string
+	accountAdmin bool
 }
 type entry struct {
 	RadioLink string
@@ -45,6 +49,9 @@ type entry struct {
 }
 type view struct {
 	RemoteMusic bool
+	AccountUser string
+	AccountCSRF string
+	AccountAdmin bool
 	QueueRadio bool
 	QueueAlbum bool
 	Title, Search, Parent, Prev, Next, CastBase string
@@ -59,6 +66,9 @@ type view struct {
 }
 
 func (a *Adapter) login(w http.ResponseWriter, r *http.Request) bool {
+	if a.sessionUser != "" {
+		return true
+	}
 	u, p, ok := r.BasicAuth()
 	if ok && u == a.Credentials.Username && a.Credentials.ValidPassword(p) {
 		return true
@@ -74,6 +84,10 @@ func (a *Adapter) login(w http.ResponseWriter, r *http.Request) bool {
 }
 func (a *Adapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Referrer-Policy", "no-referrer")
+	if a.accountCSRF != "" {
+		// Preserve the Origin header on same-origin form POSTs.
+		w.Header().Set("Referrer-Policy", "same-origin")
+	}
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "no-store")
 	if strings.HasPrefix(r.URL.Path, "/browse/cast-art/") && a.Music && a.Cast {
@@ -155,7 +169,7 @@ func (a *Adapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; media-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 	q := r.URL.Query()
 	id := q.Get("parent")
-	v := view{Title: "Your Media Library", Cast: a.Cast, CastBase: a.CastBase, Music: a.Music, SearchAction: "/browse/"}
+	v := view{AccountUser: a.sessionUser, Title: "Your Media Library", Cast: a.Cast, CastBase: a.CastBase, Music: a.Music, SearchAction: "/browse/"}
 	var items []*library.Item
 	if id != "" {
 		i := x.Items[id]
@@ -336,7 +350,9 @@ func (a *Adapter) media(w http.ResponseWriter, r *http.Request) {
 	// Log arrival, not just completion, since video responses can remain open.
 	slog.Debug("web media request started", "method", r.Method, "range_present", r.Header.Get("Range") != "", "origin_present", r.Header.Get("Origin") != "", "grant_present", r.URL.Query().Get("grant") != "")
 	// Scoped bearer URL, not a cookie or account credential. No credentialed CORS.
-	mediaCORS(w)
+	if a.sessionUser == "" {
+		mediaCORS(w)
+	}
 	if r.Method == "OPTIONS" {
 		w.WriteHeader(204)
 		return
@@ -350,7 +366,7 @@ func (a *Adapter) media(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if !a.Credentials.ValidStreamGrantFor("web", r.URL.Query().Get("grant"), p[0], p[1], time.Now()) {
+	if a.sessionUser == "" && !a.Credentials.ValidStreamGrantFor("web", r.URL.Query().Get("grant"), p[0], p[1], time.Now()) {
 		http.Error(w, "Unauthorized", 401)
 		return
 	}

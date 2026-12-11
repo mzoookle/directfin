@@ -2,6 +2,8 @@
 
 Directfin runs as one read-only local media process on Linux. Use a supported Go toolchain for source builds; the Containerfile uses Go 1.27. See the [security policy](../SECURITY.md) before exposing any service. Use `.env.example` as a template, not as a source of real secrets. Set a unique password and generate secrets independently with `openssl rand -hex 32`.
 
+The original settings below apply to single-user mode unless noted. For multiuser-only environment variables, example files and deployment rules see the [multiuser guide](multiuser.md#configuration-reference). Multiuser mode is off by default.
+
 ## Environment variables
 
 | Variable | Default | Purpose |
@@ -10,14 +12,14 @@ Directfin runs as one read-only local media process on Linux. Use a supported Go
 | `DIRECTFIN_MOVIES` | `/media/movies` | Movies directory |
 | `DIRECTFIN_TV` | `/media/tv` | TV directory |
 | `DIRECTFIN_USER` | `media` | Shared account username |
-| `DIRECTFIN_PASSWORD` | unset | Required for Jellyfin, Emby, Web or Subsonic; minimum 12 characters |
+| `DIRECTFIN_PASSWORD` | unset | Single-user Jellyfin, Emby, Web or Subsonic password; minimum 12 characters; ignored in multiuser mode |
 | `DIRECTFIN_TOKEN_SECRET` | unset | Required for Jellyfin, Emby or Web; minimum 32 characters |
 | `DIRECTFIN_SERVER_ID` | `directfin` | Stable server identity input |
 | `DIRECTFIN_METRICS_TOKEN` | unset | Separate metrics bearer secret; minimum 32 characters; unset disables metrics |
 | `DIRECTFIN_SCAN_INTERVAL` | `5m` | Full directory enumeration interval, at least one second |
 | `DIRECTFIN_SHUTDOWN_TIMEOUT` | `30s` | Graceful shutdown deadline |
 | `DIRECTFIN_DEBUG` | `false` | Sanitized request diagnostics |
-| `DIRECTFIN_WEB_ORIGIN` | unset | Exact HTTP(S) origin allowed for MediaBrowser/Plex/Subsonic CORS; not needed for built-in browser |
+| `DIRECTFIN_WEB_ORIGIN` | unset | Exact HTTP(S) CORS origin; mandatory external HTTPS origin for multiuser Web (isolated development HTTP opt-in only) |
 | `DIRECTFIN_API_JELLYFIN` | `true` | Jellyfin adapter |
 | `DIRECTFIN_API_EMBY` | `false` | Emby adapter |
 | `DIRECTFIN_API_PLEX` | `false` | Experimental Plex adapter |
@@ -44,13 +46,13 @@ Directfin runs as one read-only local media process on Linux. Use a supported Go
 | `DIRECTFIN_DLNA_INTERFACE` | unset | Optional multicast interface |
 | `DIRECTFIN_CAST_MEDIA_BASE_URL` | required with Cast | Receiver-reachable HTTP(S) origin, including nondefault port |
 
-API flags accept Go boolean values; use `true` or `false`. Invalid flags fail startup. Credentials and secrets must not equal the public example placeholders. Length checks do not establish randomness. Keep server ID, password and token secret stable across deployments unless intentionally invalidating client tokens. Keep Plex and metrics tokens separate. The account is shared, not a multi-user permission system.
+API flags accept Go boolean values; use `true` or `false`. Invalid flags fail startup. Credentials and secrets must not equal the public example placeholders. Length checks do not establish randomness. Keep server ID, password and token secret stable across deployments unless intentionally invalidating client tokens. Keep Plex and metrics tokens separate. This describes single-user mode. Multiuser accounts use the identity database instead.
 
 ## Interfaces
 
 Jellyfin uses `/jellyfin/` and root MediaBrowser routes. Emby uses `/emby/` and optionally its dedicated listener; when Jellyfin is off, unprefixed MediaBrowser routes serve Emby. Experimental Plex uses `/plex/`, `/identity`, `/library/` and `/search` or its dedicated port. Do not use Plex cloud credentials. Explicit disabled prefixes return 404. All video adapters share the same video index.
 
-Web is at `/browse/`. Subsonic clients use the shared server origin, without adding `/rest/` unless a client specifically requires it. Subsonic requests use `/rest/<method>.view`, JSON/XML, and protocol-specific username/password or salted token parameters. HTTP Basic is used by Web, not Subsonic. Use HTTPS for remote access. Music-only Subsonic deployments can disable all video adapters; the current Web adapter still requires video directory roots (empty directories are fine).
+Web is at `/browse/`. Subsonic clients use the shared server origin, without adding `/rest/` unless a client specifically requires it. Subsonic requests use `/rest/<method>.view`, JSON/XML, and protocol-specific username/password or salted token parameters. Single-user Web uses HTTP Basic; multiuser Web uses browser sessions. Subsonic uses protocol-specific credentials. Use HTTPS for remote access. Music-only Subsonic deployments can disable all video adapters in single-user mode; the current Web adapter still requires video directory roots (empty directories are fine).
 
 ### Music
 
@@ -84,7 +86,7 @@ DIRECTFIN_CAST_MEDIA_BASE_URL: "https://directfin.example.net"
 
 Use desktop Chrome at a trusted HTTPS sender origin, or localhost for development. The optional sender loads Google's SDK; the receiver retrieves the original media directly from the configured origin. For LAN testing use an actual LAN IP and port, e.g. `http://192.168.1.20:8096`, not localhost. Receivers must support the media's codec. MP4 H.264/AAC or MP3 are useful tests. Music Cast also sends track/artist/album metadata and available signed cover artwork. Single-file playback only.
 
-If using Pomerium or another authenticating reverse proxy, the receiver cannot complete interactive authentication. Only bypass that authentication for the signed `/browse/media/`, `/browse/audio/` and `/browse/cast-art/` prefixes as needed. Preserve query strings for routing, but redact them from logs. Preserve Range headers. Directfin verifies grants itself. Do not bypass authentication for `/browse/`, `/rest/`, `/metrics` or other API routes simply to make Cast work. Separate intentional client proxy policies may be necessary for API clients that cannot complete SSO. See [security policy](../SECURITY.md).
+If using Pomerium or another authenticating reverse proxy, the receiver cannot complete interactive authentication. In single-user mode only, bypass that authentication for the signed `/browse/media/`, `/browse/audio/` and `/browse/cast-art/` prefixes as needed. In multiuser mode the receiver uses only `/browse/cast-receiver/`; ordinary media and audio routes require a browser session. See the [multiuser proxy guide](multiuser.md#reverse-proxy-and-cast). Preserve query strings for routing, but redact them from logs. Preserve Range headers. Directfin verifies grants itself. Do not bypass authentication for `/browse/`, `/rest/`, `/metrics` or other API routes simply to make Cast work. Separate intentional client proxy policies may be necessary for API clients that cannot complete SSO. See [security policy](../SECURITY.md).
 
 ### DLNA
 
@@ -96,7 +98,7 @@ DIRECTFIN_DLNA_NETWORKS: "192.168.1.0/24"
 DIRECTFIN_DLNA_INTERFACE: "enp3s0"
 ```
 
-This interface deliberately has no login. Every allowed peer can browse and play the entire indexed video library. Bind the dedicated listener to the trusted LAN IP and enforce the same network policy at the firewall. Never proxy this listener or publish it to the Internet. SSDP uses IPv4 UDP 1900 and multicast 239.255.255.250; the shared API listener does not expose DLNA. Docker host networking may be needed for multicast discovery; remove the `ports` block if using host networking. Incus should use an appropriately connected NIC, with the actual interface name visible inside the container. No privileged container or added capabilities are required.
+DLNA is prohibited in multiuser mode; run a separate single-user instance with only the intended video library if needed. This interface deliberately has no login. Every allowed peer can browse and play the entire indexed video library. Bind the dedicated listener to the trusted LAN IP and enforce the same network policy at the firewall. Never proxy this listener or publish it to the Internet. SSDP uses IPv4 UDP 1900 and multicast 239.255.255.250; the shared API listener does not expose DLNA. Docker host networking may be needed for multicast discovery; remove the `ports` block if using host networking. Incus should use an appropriately connected NIC, with the actual interface name visible inside the container. No privileged container or added capabilities are required.
 
 ## Operations
 

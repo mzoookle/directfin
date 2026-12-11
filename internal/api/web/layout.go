@@ -9,6 +9,8 @@ import (
 
 // Navigation uses only published library roots. No new storage, routes or permissions.
 func (a *Adapter) decorateView(x *library.Index, v *view, parent string) {
+	v.AccountCSRF = a.accountCSRF
+	v.AccountAdmin = a.accountAdmin
 	for _, root := range x.Views {
 		if root == nil {
 			continue

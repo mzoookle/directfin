@@ -1,0 +1,27 @@
+# bbolt identity backend. Copy .env.multiuser.example to .env.multiuser first.
+# docker compose --env-file .env.multiuser -f compose.multiuser.example.yaml up -d
+services:
+  directfin:
+    image: ${DIRECTFIN_IMAGE:-ghcr.io/mzoookle/directfin:1.3.0}
+    restart: unless-stopped
+    env_file: .env.multiuser
+    environment:
+      DIRECTFIN_MULTIUSER_ENABLED: "true"
+      DIRECTFIN_DATABASE_DRIVER: bbolt
+      DIRECTFIN_DATA_DIR: /data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    stop_grace_period: 40s
+    volumes:
+      - /path/to/movies:/media/movies:ro
+      - /path/to/tv:/media/tv:ro
+      - /path/to/music:/media/music:ro
+      # Create the private host directory (0700; mapped UID/GID 65532) first.
+      - /path/to/directfin-data:/data:rw
+      # - /path/to/directfin-cache:/cache:rw
+    ports:
+      # Same-host TLS reverse proxy. For a separate proxy, use a private network.
+      - "127.0.0.1:8096:8096"
+      # If you set DIRECTFIN_EMBY_LISTEN=:8097, publish its port only if needed.
+      # - "127.0.0.1:8097:8097"

@@ -21,6 +21,10 @@ func Env(k, d string) string {
 }
 
 type Config struct {
+	Multiuser bool
+	WebAuth WebAuthConfig
+	SubsonicEncryptionKey string
+	DatabaseDriver, DatabaseURL, DataDir string
 	MusicWorkers                                                                           int
 	CacheDir                                                                               string
 	Music                                                                                  string
@@ -180,8 +184,11 @@ func Load() (Config, error) {
 	if c.Plex && (len(c.PlexToken) < 32 || placeholder(c.PlexToken)) {
 		return c, errors.New("DIRECTFIN_PLEX_TOKEN must be at least 32 characters and not an example placeholder")
 	}
-	// Credentials are required only when a MediaBrowser API is enabled.
-	if (c.Jellyfin || c.Emby || c.Web || c.Subsonic) && (len(c.Password) < 12 || placeholder(c.Password)) {
+	if e = c.loadMultiuser(); e != nil {
+		return c, e
+	}
+	// Shared credentials are required only in legacy mode.
+	if !c.Multiuser && (c.Jellyfin || c.Emby || c.Web || c.Subsonic) && (len(c.Password) < 12 || placeholder(c.Password)) {
 		return c, errors.New("DIRECTFIN_PASSWORD must be at least 12 characters and not an example placeholder")
 	}
 	if (c.Jellyfin || c.Emby || c.Web) && (len(c.TokenSecret) < 32 || placeholder(c.TokenSecret)) {
