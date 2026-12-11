@@ -1,4 +1,6 @@
-# Optional hybrid music (v1.2.0)
+# Optional hybrid music
+
+For v1.3.0 multiuser mode, see the [multiuser guide](multiuser.md) for credentials, independent local/remote music permissions and the dedicated Cast receiver prefix. The legacy examples below use single-user authentication.
 
 Directfin can optionally supplement local Subsonic and built-in browser song search results using an existing Invidious instance. Disabled by default; no extra service is required; no database, transcoder or permanent audio downloads are introduced. Video adapters, DLNA, library indexes and scan counts remain local-only. The optional catalog adds artist and album search and on-demand browsing. Without the optional catalog, discovery uses general YouTube video search; an optional external song catalog can improve metadata and discovery. Only stream content you are authorized to access; unavailable, paid, premium-marked, live and upcoming results are excluded where upstream metadata identifies them.
 
@@ -56,7 +58,7 @@ Rebuild both Directfin and the reference catalog when upgrading from song-only c
 - `search3` and `search2` include bounded remote artist and album results. Remote IDs use `ytartist:UC...` and `ytalbum:MPREb_...`, while audio still uses `yt:<videoId>`. `getArtist`, `getAlbum` and `getMusicDirectory` can resolve those IDs without prior searches. Local library indexes and existing IDs are unchanged.
 - Remote artist pages include matching local artist releases first and then catalog releases. In combined mode, a local artist page is enriched when one exact normalized name matches the catalog. Same-name remote editions are retained because the local copy may be incomplete; name matching cannot establish artist identity definitively. Up to 100 releases (including singles) are shown; expansion may be partial if the upstream fails.
 - Remote album pages show up to 100 available tracks in catalog order, excluding unavailable/malformed tracks. A local recording is substituted only when title, artist, album, known year and duration (within three seconds) agree. Ambiguous versions are left remote. The playable local track ID and path remain unchanged; no library records are written. Remote album and artist cards use catalog artwork when available; album details without artwork can reference a track's thumbnail.
-- In the built-in browser, use Music search or global search (All/Music) to discover up to 10 remote artists, 15 remote albums and 30 remote songs per query. Artist and album cards are clickable, labeled YouTube Music catalog, and remote song cards distinguish catalog from playback source. On a remote album page, use Add album to queue, then Play next. The queue is page-local, limited to 100 tracks, and follows catalog ordering. Remote casting remains disabled. Existing local casting remains unchanged.
+- In the built-in browser, use Music search or global search (All/Music) to discover up to 10 remote artists, 15 remote albums and 30 remote songs per query. Artist and album cards are clickable, labeled YouTube Music catalog, and remote song cards distinguish catalog from playback source. On a remote album page, use Add album to queue, then Play next. The queue is page-local, limited to 100 tracks, and follows catalog ordering. Single-track remote casting is supported; whole-queue casting remains unsupported.
 - Verify remote artist/album results, browse an artist, open an album containing a matching local track, inspect local/remote IDs, and play a mixed album queue in Web and ARVIO. Verify local-only functionality when the optional catalog is down. Actual client support and upstream catalog availability require live testing.
 
 ## Catalog artwork
@@ -133,7 +135,7 @@ Set `DIRECTFIN_IMAGE=directfin:local` and `DIRECTFIN_YTMUSIC_IMAGE=directfin-ytm
 | Invidious metadata OK but stream fails | Check advertised origin and port, permitted playback path, supported AAC/M4A and HTTP status. Login redirects or other-origin URLs are rejected. |
 | Missing local lyrics | Include the physical track-number prefix and exact case; verify the sidecar file is visible/readable beside the audio in the mounted volume. No rescan needed. |
 | Missing catalog artwork | Check `catalog_artwork` status and outbound HTTPS; a missing/unsupported URL may fall back to a video thumbnail or no image. |
-| Cast playback fails | Use a secure sender origin (localhost or trusted HTTPS), a receiver-reachable Directfin origin, compatible codec, and the existing signed Cast path exceptions. |
+| Cast playback fails | Use a secure sender origin (localhost or trusted HTTPS), a receiver-reachable Directfin origin, compatible codec, and the appropriate [Cast path exceptions](configuration.md#cast) for the selected account mode. |
 
 ```sh
 docker compose logs --since 5m directfin | grep -E 'catalog|search complete|local music lyrics'

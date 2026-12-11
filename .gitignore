@@ -2,6 +2,7 @@
 /directfin
 .env.*
 !.env.example
+!.env.multiuser.example
 music-metadata-v1.json
 .music-cache-*
 

@@ -62,7 +62,7 @@ func (a *Adapter) musicPage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; media-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 	q := r.URL.Query()
 	kind, id, search := q.Get("kind"), q.Get("id"), strings.TrimSpace(q.Get("q"))
-	v := view{Title: "Music", Music: true, Audio: true, Cast: a.Cast, CastBase: a.CastBase, Search: search, SearchAction: "/browse/music", RemoteMusic: a.Remote != nil}
+	v := view{AccountUser: a.sessionUser, Title: "Music", Music: true, Audio: true, Cast: a.Cast, CastBase: a.CastBase, Search: search, SearchAction: "/browse/music", RemoteMusic: a.Remote != nil}
 	var entries []entry
 	var localTracks []*library.Track
 	artist := musicArtistEntry
@@ -274,6 +274,9 @@ func (a *Adapter) musicPage(w http.ResponseWriter, r *http.Request) {
 	}
 }
 func (a *Adapter) audioURL(id string) string {
+	if a.sessionUser != "" {
+		return "/browse/audio/" + id
+	}
 	return "/browse/audio/" + id + "?grant=" + url.QueryEscape(a.Credentials.StreamGrantFor("web-audio", id, id, time.Now().Add(12*time.Hour)))
 }
 func (a *Adapter) audio(w http.ResponseWriter, r *http.Request) {
@@ -290,7 +293,7 @@ func (a *Adapter) audio(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := strings.TrimPrefix(r.URL.Path, "/browse/audio/")
-	if !a.Credentials.ValidStreamGrantFor("web-audio", r.URL.Query().Get("grant"), id, id, time.Now()) {
+	if a.sessionUser == "" && !a.Credentials.ValidStreamGrantFor("web-audio", r.URL.Query().Get("grant"), id, id, time.Now()) {
 		http.Error(w, "Unauthorized", 401)
 		return
 	}
