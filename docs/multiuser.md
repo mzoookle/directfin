@@ -52,7 +52,9 @@ docker compose --env-file .env.multiuser config --quiet
 docker compose --env-file .env.multiuser pull
 ```
 
-Create the first local administrator before starting the service. In Bash (password is read from a hidden prompt and sent through stdin):
+For browser setup, generate an independent `openssl rand -hex 32` token, set `DIRECTFIN_SETUP_TOKEN` in the private environment, start the service with `docker compose --env-file .env.multiuser up -d`, and open the external HTTPS origin in a browser. The bare origin redirects HTML requests to `/browse/`; an empty identity database with setup enabled redirects login to the welcome form. Enter the token, username and a new password twice. The first administrator is created atomically; sign in afterward. Remove the setup token from the environment and recreate the service after setup. Setup is unavailable once any account exists, even a disabled member. Local Web login must be enabled; with OIDC configured the setup screen offers a normal SSO login alternative. Never expose the token in URLs or logs. With no token configured the normal login remains available.
+
+Alternatively create the first local administrator before starting the service using the existing CLI. In Bash (password is read from a hidden prompt and sent through stdin):
 
 ```bash
 read -r -s -p 'New Directfin administrator password: ' PW; printf '\n'

@@ -11,6 +11,7 @@ import (
 // Config.WebOrigin; never derive an auth redirect from a request header.
 type WebAuthConfig struct {
 	LocalLogin, OIDCEnabled                bool
+	SetupToken                             string
 	AllowInsecureHTTP, AllowAllUsers       bool
 	Issuer, ClientID, ClientSecret         string
 	Provisioning, AllowedGroup, AdminGroup string
@@ -18,6 +19,7 @@ type WebAuthConfig struct {
 }
 
 func (c *Config) loadWebAuth() error {
+	c.WebAuth.SetupToken = os.Getenv("DIRECTFIN_SETUP_TOKEN")
 	var err error
 	c.WebAuth.AllowInsecureHTTP, err = APIEnabled("DIRECTFIN_WEB_ALLOW_INSECURE_HTTP", false)
 	if err != nil {
@@ -49,6 +51,9 @@ func (c *Config) loadWebAuth() error {
 
 func (c Config) validateWebAuth() error {
 	a := c.WebAuth
+	if a.SetupToken != "" && (!c.Web || !a.LocalLogin || !validSetupToken(a.SetupToken) || strings.EqualFold(a.SetupToken, c.TokenSecret) || strings.EqualFold(a.SetupToken, c.SubsonicEncryptionKey) || a.SetupToken == a.ClientSecret || a.SetupToken == c.MetricsToken) {
+		return errors.New("DIRECTFIN_SETUP_TOKEN requires Web, local login and an independent random 64-character hex token")
+	}
 	if !c.Web {
 		if a.OIDCEnabled {
 			return errors.New("DIRECTFIN_OIDC_ENABLED requires DIRECTFIN_API_WEB=true")

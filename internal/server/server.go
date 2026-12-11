@@ -98,6 +98,11 @@ func newMonitorWithAdapters(c config.Config, store *library.Store, multi *multiu
 			d.ServeHTTP(w, r)
 			return
 		}
+		if browser != nil && browserRootRequest(r) {
+			w.Header().Add("Vary", "Accept")
+			http.Redirect(w, r, "/browse/", http.StatusSeeOther)
+			return
+		}
 		path := strings.TrimPrefix(r.URL.Path, "/")
 		first, rest, _ := strings.Cut(path, "/")
 		var h http.Handler

@@ -41,6 +41,7 @@ type Handler struct {
 	profile             *profileConfig
 	admin               adminBackend
 	music               musicCredentialBackend
+	setup               *identity.Setup
 }
 
 // New requires a configured external HTTPS origin, not Host or forwarding headers.
@@ -183,6 +184,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		h.serveOIDC(w, r)
+	case setupPath:
+		h.serveSetup(w, r)
 	case loginPath:
 		switch r.Method {
 		case http.MethodGet:
@@ -192,6 +195,17 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			} else if !errors.Is(err, identity.ErrUnauthorized) {
 				authError(w, err)
 				return
+			}
+			if h.setup != nil && !(h.oidc != nil && r.URL.Query().Get("setup") == "skip") {
+				available, err := h.setup.Available(r.Context())
+				if err != nil {
+					authError(w, err)
+					return
+				}
+				if available {
+					http.Redirect(w, r, setupPath, http.StatusSeeOther)
+					return
+				}
 			}
 			nonce, err := h.csrf(w, r)
 			if err != nil {
