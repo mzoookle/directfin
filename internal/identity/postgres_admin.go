@@ -8,7 +8,7 @@ import (
 
 func (s *postgresStore) listAccounts(ctx context.Context, after string) (AdminPage, error) {
 	var page AdminPage
-	rows, err := s.db.QueryContext(ctx, `SELECT id,username,display_name,role,disabled,password_hash<>'',revision FROM directfin_identity_users WHERE username COLLATE "C">$1 ORDER BY username COLLATE "C" LIMIT $2`, after, AdminPageSize+1)
+	rows, err := s.db.QueryContext(ctx, `SELECT u.id,u.username,u.display_name,u.role,u.disabled,u.password_hash<>'',u.revision,COALESCE(lp.mask,15) FROM directfin_identity_users u LEFT JOIN directfin_identity_library_permissions lp ON lp.user_id=u.id WHERE u.username COLLATE "C">$1 ORDER BY u.username COLLATE "C" LIMIT $2`, after, AdminPageSize+1)
 	if err != nil {
 		return page, err
 	}
@@ -16,10 +16,18 @@ func (s *postgresStore) listAccounts(ctx context.Context, after string) (AdminPa
 	for rows.Next() {
 		var a AdminAccount
 		var role string
-		if err = rows.Scan(&a.ID, &a.Username, &a.DisplayName, &role, &a.Disabled, &a.PasswordSet, &a.Revision); err != nil {
+		var mask int
+		if err = rows.Scan(&a.ID, &a.Username, &a.DisplayName, &role, &a.Disabled, &a.PasswordSet, &a.Revision, &mask); err != nil {
 			return AdminPage{}, err
 		}
 		a.Role = Role(role)
+		if mask < 0 || mask > int(LibraryAll) {
+			return AdminPage{}, ErrInvalid
+		}
+		a.Permissions = LibraryPermissions(mask)
+		if a.Role == RoleAdmin {
+			a.Permissions = LibraryAll
+		}
 		if len(page.Accounts) == AdminPageSize {
 			page.Next = page.Accounts[len(page.Accounts)-1].Username
 			break
@@ -74,6 +82,11 @@ func (s *postgresStore) mutateMember(ctx context.Context, m adminMutation) error
 			return err
 		}
 		if _, err = tx.ExecContext(ctx, `DELETE FROM directfin_identity_subsonic_keys WHERE user_id=$1`, target.ID); err != nil {
+			return err
+		}
+	}
+	if mask, ok := parseLibraryPermissionAction(m.action); ok {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO directfin_identity_library_permissions(user_id,mask) VALUES($1,$2) ON CONFLICT(user_id) DO UPDATE SET mask=EXCLUDED.mask`, target.ID, int(mask)); err != nil {
 			return err
 		}
 	}

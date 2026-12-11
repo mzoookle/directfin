@@ -93,7 +93,12 @@ func (s *Adapter) servePlaybackGrant(w http.ResponseWriter, r *http.Request, pat
 			}
 		}
 	}
-	x := s.Store.Load()
+	view, err := s.authorizedVideoView(r, principal)
+	if err != nil {
+		multiuserError(w, err)
+		return true
+	}
+	x := view.Load()
 	if x == nil || x.Items == nil {
 		http.Error(w, "Library not ready", http.StatusServiceUnavailable)
 		return true

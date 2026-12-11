@@ -25,6 +25,7 @@ type multiuserAuthPreview struct {
 	slots       chan struct{}
 	failures    auth.Limiter
 	library     *Adapter
+	access      func(context.Context, identity.Principal) (identity.LibraryPermissions, error)
 }
 
 func NewMultiuserAuthPreview(c *identity.SubsonicCredentials, origin string) (http.Handler, error) {
@@ -41,7 +42,7 @@ func NewMultiuserMusic(c *identity.SubsonicCredentials, store *library.Store, or
 	if c == nil || store == nil {
 		return nil, errors.New("music credentials and library required")
 	}
-	return &multiuserAuthPreview{credentials: c, origin: origin, slots: make(chan struct{}, 16), library: &Adapter{Store: store, Remote: remote}}, nil
+	return &multiuserAuthPreview{credentials: c, origin: origin, slots: make(chan struct{}, 16), library: &Adapter{Store: store, Remote: remote}, access: c.LibraryAccess}, nil
 }
 
 // SetScanStatus is startup-only, before the monitor starts serving requests.
@@ -137,6 +138,24 @@ func (a *multiuserAuthPreview) ServeHTTP(w http.ResponseWriter, r *http.Request)
 		failure(w, q, 40, "Wrong username or password")
 		return
 	}
+	var mask identity.LibraryPermissions
+	if a.library != nil {
+		if a.access == nil {
+			http.Error(w, "Authorization unavailable", 503)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		mask, err = a.access(ctx, p)
+		cancel()
+		if err != nil || !mask.Valid() {
+			if errors.Is(err, identity.ErrUnauthorized) {
+				failure(w, q, 40, "Wrong username or password")
+			} else {
+				http.Error(w, "Authorization unavailable", 503)
+			}
+			return
+		}
+	}
 	switch cmd {
 	case "ping":
 		respond(w, q, M{})
@@ -153,7 +172,7 @@ func (a *multiuserAuthPreview) ServeHTTP(w http.ResponseWriter, r *http.Request)
 			failure(w, q, 50, "User is not authorized for this operation")
 			return
 		}
-		respond(w, q, M{"user": M{"username": p.Username, "adminRole": false, "streamRole": a.library != nil, "downloadRole": a.library != nil, "settingsRole": false, "playlistRole": false, "uploadRole": false, "coverArtRole": false, "commentRole": false, "podcastRole": false, "jukeboxRole": false, "shareRole": false, "videoConversionRole": false, "scrobblingEnabled": false}})
+		respond(w, q, M{"user": M{"username": p.Username, "adminRole": false, "streamRole": mask.LocalMusic() || (mask.RemoteMusic() && a.library != nil && a.library.Remote != nil), "downloadRole": mask.LocalMusic(), "settingsRole": false, "playlistRole": false, "uploadRole": false, "coverArtRole": false, "commentRole": false, "podcastRole": false, "jukeboxRole": false, "shareRole": false, "videoConversionRole": false, "scrobblingEnabled": false}})
 	default:
 		if a.library == nil || !readOnlyMusicCommand(cmd) {
 			failure(w, q, 0, "Endpoint not implemented")
@@ -163,6 +182,16 @@ func (a *multiuserAuthPreview) ServeHTTP(w http.ResponseWriter, r *http.Request)
 		// authentication data and do not hold a database admission slot while
 		// sending the response. Cancellation remains tied to the client request.
 		clean, params := musicDispatchRequest(r, q)
-		a.library.serveCommands(privateMusicWriter{w}, clean, params, cmd)
+		if !mask.LocalMusic() && (!mask.RemoteMusic() || a.library.Remote == nil) && cmd == "getMusicFolders" {
+			respond(w, q, M{"musicFolders": M{"musicFolder": []M{}}})
+			return
+		}
+		view := a.library.permissionView(mask)
+		// Do not return local metadata or ask a provider for a forbidden ID.
+		if cmd == "getLyricsBySongId" && !view.permittedTrack(params.Get("id")) {
+			failure(w, q, 70, "Data not found")
+			return
+		}
+		view.serveCommands(privateMusicWriter{w}, clean, params, cmd)
 	}
 }

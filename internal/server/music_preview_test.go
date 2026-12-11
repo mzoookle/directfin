@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -145,7 +146,9 @@ func testMultiuserMusicPreview(t *testing.T, c config.Config) {
 	call("HEAD", "/browse/audio/sample", at, "", nil, 200)
 	// Test the real remote provider with a controlled Invidious origin. No
 	// client credentials or browser referrer may reach the upstream.
+	var upstreamCalls atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		upstreamCalls.Add(1)
 		for _, header := range []string{"Authorization", "Cookie", "Referer", "X-Emby-Token"} {
 			if r.Header.Get(header) != "" {
 				t.Error("forwarded browser credential header")
@@ -323,4 +326,110 @@ func testMultiuserMusicPreview(t *testing.T, c config.Config) {
 	ping(url.Values{"u": {alice.Username}, "p": {ap}}, `"code":40`)
 	ping(url.Values{"apiKey": {ak}}, `"code":44`)
 	ping(url.Values{"apiKey": {bk}}, `"status":"ok"`)
+	// Reuse Bob's original API key and app password across policy updates.
+	// Browser sessions must be replaced, but music credentials stay active.
+	bp := generate(bt, "rotate-password")
+	movieRoot := &library.Item{ID: library.ID("movies"), Type: "CollectionFolder", Path: "movies", Name: "Movies"}
+	tvRoot := &library.Item{ID: library.ID("tvshows"), Type: "CollectionFolder", Path: "tvshows", Name: "TV Shows"}
+	movie := &library.Item{ID: library.ID("permission-movie"), Name: "Permission movie", Type: "Movie", Parent: movieRoot.ID, Files: []string{file}, Primary: cover}
+	series := &library.Item{ID: library.ID("permission-series"), Name: "Permission series", Type: "Series", Parent: tvRoot.ID}
+	x := &library.Index{Items: map[string]*library.Item{}, Views: []*library.Item{movieRoot, tvRoot}, Music: lib.Load().Music}
+	for _, item := range []*library.Item{movieRoot, tvRoot, movie, series} {
+		x.Items[item.ID] = item
+	}
+	lib.Store(x)
+	request := func(path, token string, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		r := httptest.NewRequest("GET", origin+path, nil)
+		if token != "" {
+			r.AddCookie(&http.Cookie{Name: "__Host-directfin-session", Value: token})
+		}
+		w := httptest.NewRecorder()
+		remoteHandler.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("permission route %s: got %d want %d", strings.Split(path, "?")[0], w.Code, want)
+		}
+		return w
+	}
+	musicRequest := func(cmd, id string, creds url.Values, part string) {
+		t.Helper()
+		q := url.Values{"f": {"json"}, "id": {id}}
+		for k, v := range creds {
+			q[k] = v
+		}
+		w := request("/rest/"+cmd+".view?"+q.Encode(), "", 200)
+		if !strings.Contains(w.Body.String(), part) {
+			t.Fatalf("incorrect permission response for %s", cmd)
+		}
+	}
+	keyCred := url.Values{"apiKey": {bk}}
+	appCred := url.Values{"u": {bob.Username}, "p": {bp}}
+	for _, mask := range []identity.LibraryPermissions{identity.LibraryMovies | identity.LibraryLocalMusic, identity.LibraryTV | identity.LibraryRemoteMusic, 0, identity.LibraryAll} {
+		current, e := db.ByID(ctx, bob.ID)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if e = svc.AdminMemberAction(ctx, admin, bob.ID, current.Revision, identity.LibraryPermissionAction(mask), ""); e != nil {
+			t.Fatal(e)
+		}
+		request("/browse/", bt, 303)
+		_, bt, e = svc.Login(ctx, "web", bob.Username, password)
+		if e != nil {
+			t.Fatal(e)
+		}
+		before := upstreamCalls.Load()
+		home := request("/browse/", bt, 200).Body.String()
+		if strings.Contains(home, "parent="+movieRoot.ID) != mask.Movies() || strings.Contains(home, "parent="+tvRoot.ID) != mask.TV() {
+			t.Fatal("video navigation did not match policy")
+		}
+		search := request("/browse/?q=Permission", bt, 200).Body.String()
+		if strings.Contains(search, "Permission movie") != mask.Movies() || strings.Contains(search, "Permission series") != mask.TV() {
+			t.Fatal("mixed video search leaked or omitted media")
+		}
+		if !mask.Movies() {
+			request("/browse/art/"+movie.ID, bt, 404)
+			request("/browse/media/"+movie.ID+"/"+library.ID(file), bt, 404)
+		} else {
+			request("/browse/art/"+movie.ID, bt, 200)
+		}
+		if mask.LocalMusic() {
+			request("/browse/audio/sample", bt, 200)
+			request("/browse/music-art/album", bt, 200)
+			request("/browse/music?kind=lyrics&id=sample", bt, 200)
+			musicRequest("stream", "sample", keyCred, "0123456789")
+			musicRequest("download", "sample", appCred, "0123456789")
+		} else {
+			for _, path := range []string{"/browse/audio/sample", "/browse/music-art/album", "/browse/music?kind=lyrics&id=sample"} {
+				request(path, bt, 404)
+			}
+			for _, cmd := range []string{"stream", "download", "getSong", "getLyricsBySongId"} {
+				musicRequest(cmd, "sample", keyCred, `"code":70`)
+				musicRequest(cmd, "sample", appCred, `"code":70`)
+			}
+			if strings.Contains(request("/browse/?q=Sample&scope=music", bt, 200).Body.String(), "Sample song") {
+				t.Fatal("local music search leaked")
+			}
+		}
+		if !mask.RemoteMusic() {
+			for _, path := range []string{"/browse/audio/yt:abcdefghijk", "/browse/music-art/yt:abcdefghijk", "/browse/music?kind=lyrics&id=yt:abcdefghijk"} {
+				request(path, bt, 404)
+			}
+			musicRequest("stream", "yt:abcdefghijk", keyCred, `"code":70`)
+			if upstreamCalls.Load() != before {
+				t.Fatal("forbidden remote provider called")
+			}
+		} else {
+			r := httptest.NewRequest("GET", origin+"/browse/audio/yt:abcdefghijk", nil)
+			r.AddCookie(&http.Cookie{Name: "__Host-directfin-session", Value: bt})
+			r.Header.Set("Range", "bytes=2-4")
+			w := httptest.NewRecorder()
+			remoteHandler.ServeHTTP(w, r)
+			if w.Code != 206 || w.Body.String() != "234" {
+				t.Fatal("permitted remote stream failed")
+			}
+		}
+		musicRequest("ping", "", keyCred, `"status":"ok"`)
+		musicRequest("ping", "", appCred, `"status":"ok"`)
+	}
+
 }

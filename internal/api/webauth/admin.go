@@ -6,6 +6,7 @@ import (
 	"errors"
 	"html/template"
 	"net/http"
+	"net/url"
 	"strconv"
 )
 
@@ -32,6 +33,7 @@ var adminScreen = template.Must(template.New("admin").Parse(`<!doctype html>
 <body><main class="auth-card profile-card admin-card"><img class="logo" src="/browse/logo.svg" alt="Directfin"><p class="tagline">Less server. More media.</p>
 <header class="account-heading"><div><h1>Administration</h1><p>Manage member accounts. Administrator accounts and roles are managed by the operator or identity provider.</p></div><nav class="account-nav" aria-label="Administration navigation"><a href="/browse/auth/session">Back to your account</a><a href="/browse/">Library</a></nav></header>{{if .Updated}}<p class="notice" role="status">Account updated. Previous sessions are invalidated. Disable, revoke and reset actions also revoke music credentials.</p>{{end}}
 <div class="admin-grid">{{range .Page.Accounts}}<section class="account-panel"><h3>{{.Username}}</h3><p class="muted">{{.DisplayName}} · {{.Role}}</p><p>{{if .Disabled}}<span class="state-disabled">Disabled</span>{{else}}<span class="state-active">Active</span>{{end}} · {{if .PasswordSet}}Password configured{{else}}No media password{{end}}</p>{{if eq .Role "member"}}
+<details><summary>Library permissions</summary><p class="muted">These permissions apply to Jellyfin, Emby, Subsonic and the web library. Saving signs this member out of current Directfin sessions. Music app credentials remain active and use the updated permissions.</p><form method="post" action="/browse/auth/admin/action" data-confirm="Save library permissions for {{.Username}} and invalidate current Directfin sessions?"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="revision" value="{{.Revision}}"><input type="hidden" name="action" value="permissions"><input type="hidden" name="permission-form" value="1"><label><span><input type="checkbox" name="movies" value="1"{{if .Permissions.Movies}} checked{{end}}> Movies</span></label><label><span><input type="checkbox" name="tv" value="1"{{if .Permissions.TV}} checked{{end}}> TV shows</span></label><label><span><input type="checkbox" name="local-music" value="1"{{if .Permissions.LocalMusic}} checked{{end}}> Local music</span></label><label><span><input type="checkbox" name="remote-music" value="1"{{if .Permissions.RemoteMusic}} checked{{end}}> Remote music</span></label><button type="submit">Save library permissions</button></form></details>
 <details><summary>Account access and sessions</summary><p class="muted">Disabling prevents new sign-ins. Disabling or revoking sessions also deletes both music credentials. A permitted user can sign in again and generate replacements.</p><form method="post" action="/browse/auth/admin/action"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="revision" value="{{.Revision}}">{{if .Disabled}}<button name="action" value="enable" data-confirm="Enable account {{.Username}}?">Enable account</button>{{else}}<button class="danger" name="action" value="disable" data-confirm="Disable account {{.Username}} and revoke its sessions and music credentials?">Disable account and revoke sessions</button>{{end}}<button name="action" value="revoke" data-confirm="Revoke all Directfin sessions for {{.Username}} and revoke its music credentials?">Revoke all sessions and music credentials</button></form></details>
 <details><summary>Reset media password</summary><p>Set a replacement password. Share it privately with the user. This revokes all existing sessions and music credentials.</p><form method="post" action="/browse/auth/admin/action" data-confirm="Reset the media password for {{.Username}} and revoke its sessions and music credentials?"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="revision" value="{{.Revision}}"><input type="hidden" name="action" value="reset"><label>New password <input id="reset-{{.ID}}" name="password" type="password" required minlength="12" maxlength="1024" autocomplete="new-password"></label><div class="button-row"><button type="button" data-reveal="reset-{{.ID}}" aria-controls="reset-{{.ID}}" aria-pressed="false">Show new password</button><button type="button" data-copy="reset-{{.ID}}" data-secret>Copy new password</button></div><label>Confirm password <input name="confirm" type="password" required minlength="12" maxlength="1024" autocomplete="new-password"></label><button class="danger" type="submit">Reset password and revoke sessions</button></form></details>{{else}}<p class="muted">Protected administrator account.</p>{{end}}</section>{{else}}<p>No accounts on this page.</p>{{end}}</div>
 <nav class="account-nav pagination" aria-label="Account pages"><a href="/browse/auth/admin">First page</a>{{if .Page.Next}}<a href="/browse/auth/admin?after={{.Page.Next}}">Next page</a>{{end}}</nav><p id="copy-status" class="copy-status" role="status" aria-live="polite"></p></main></body></html>`))
@@ -120,6 +122,17 @@ func (h *Handler) serveAdmin(w http.ResponseWriter, r *http.Request) {
 		adminError(w, identity.ErrInvalid)
 		return
 	}
+	if action == "permissions" {
+		mask, ok := permissionForm(r.PostForm)
+		if !ok {
+			adminError(w, identity.ErrInvalid)
+			return
+		}
+		action = identity.LibraryPermissionAction(mask)
+	} else if action != "disable" && action != "enable" && action != "revoke" && action != "reset" {
+		adminError(w, identity.ErrInvalid)
+		return
+	}
 	if err = h.admin.AdminMemberAction(r.Context(), token, id, rev, action, password); err != nil {
 		adminError(w, err)
 		return
@@ -140,4 +153,28 @@ func adminError(w http.ResponseWriter, err error) {
 	default:
 		authError(w, err)
 	}
+}
+
+// A form marker distinguishes an intentionally empty selection from a missing form.
+func permissionForm(values url.Values) (identity.LibraryPermissions, bool) {
+	if v := values["permission-form"]; len(v) != 1 || v[0] != "1" {
+		return 0, false
+	}
+	var mask identity.LibraryPermissions
+	for _, field := range []struct {
+		name string
+		bit  identity.LibraryPermissions
+	}{
+		{"movies", identity.LibraryMovies}, {"tv", identity.LibraryTV}, {"local-music", identity.LibraryLocalMusic}, {"remote-music", identity.LibraryRemoteMusic},
+	} {
+		v, present := values[field.name]
+		if !present {
+			continue
+		}
+		if len(v) != 1 || v[0] != "1" {
+			return 0, false
+		}
+		mask |= field.bit
+	}
+	return mask, true
 }

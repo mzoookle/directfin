@@ -30,6 +30,7 @@ type Adapter struct {
 	Origin                    string
 	Limiter                   auth.Limiter
 	multiuser                 *identity.Service
+	videoViews                *library.VideoViewCache
 	tokenOnly                 bool
 	playbackGrants            *identity.PlaybackGrants
 	issuePlaybackGrant        func(item, source string) (string, error)

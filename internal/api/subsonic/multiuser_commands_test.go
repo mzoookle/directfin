@@ -95,7 +95,11 @@ func TestMultiuserMusicCommands(t *testing.T) {
 	store := &library.Store{}
 	store.Store(&library.Index{Music: &library.Music{Tracks: map[string]*library.Track{"local": track}, Albums: map[string]*library.Album{"album": album}, Artists: map[string]*library.Artist{"artist": artist}}})
 	var disabled atomic.Bool
-	a := &multiuserAuthPreview{slots: slots, library: &Adapter{Store: store, Remote: NewRemoteMusic(upstream.URL, "combined")}, credentials: previewAuthFunc(func(_ context.Context, q url.Values) (identity.Principal, error) {
+	var policy atomic.Uint32
+	policy.Store(uint32(identity.LibraryAll))
+	a := &multiuserAuthPreview{access: func(context.Context, identity.Principal) (identity.LibraryPermissions, error) {
+		return identity.LibraryPermissions(policy.Load()), nil
+	}, slots: slots, library: &Adapter{Store: store, Remote: NewRemoteMusic(upstream.URL, "combined")}, credentials: previewAuthFunc(func(_ context.Context, q url.Values) (identity.Principal, error) {
 		if disabled.Load() {
 			return identity.Principal{}, identity.ErrUnauthorized
 		}
@@ -150,6 +154,41 @@ func TestMultiuserMusicCommands(t *testing.T) {
 	}
 	call("/rest/download?f=json&id=yt:"+remoteID+"&apiKey=valid-key", "", 200, `"code":70`)
 	call("/rest/createPlaylist?f=json&apiKey=valid-key", "", 200, `"code":0`)
+	policy.Store(uint32(identity.LibraryLocalMusic))
+	beforeLocal := upstreamCalls.Load()
+	w = call("/rest/search3?f=json&query=tune&apiKey=valid-key", "", 200, "Local tune")
+	if strings.Contains(w.Body.String(), "Remote tune") {
+		t.Fatal("remote search leaked")
+	}
+	for _, cmd := range []string{"stream", "getSong", "getLyricsBySongId"} {
+		call("/rest/"+cmd+"?f=json&id=yt:"+remoteID+"&apiKey=valid-key", "", 200, `"code":70`)
+	}
+	call("/rest/getCoverArt?id=yt:"+remoteID+"&apiKey=valid-key", "", 404, "")
+	call("/rest/getSimilarSongs2?f=json&id=yt:"+remoteID+"&apiKey=valid-key", "", 200, `"song":[]`)
+	if upstreamCalls.Load() != beforeLocal {
+		t.Fatal("local-only account reached upstream")
+	}
+	policy.Store(uint32(identity.LibraryRemoteMusic))
+	for _, cmd := range []string{"stream", "download", "getSong", "getLyricsBySongId"} {
+		call("/rest/"+cmd+"?f=json&id=local&apiKey=valid-key", "", 200, `"code":70`)
+	}
+	call("/rest/getCoverArt?id=local&apiKey=valid-key", "", 404, "")
+	w = call("/rest/search3?f=json&query=tune&apiKey=valid-key", "", 200, "Remote tune")
+	if strings.Contains(w.Body.String(), "Local tune") || strings.Contains(w.Body.String(), "Local album") {
+		t.Fatal("local search leaked")
+	}
+	call("/rest/getUser?f=json&username=alice&apiKey=valid-key", "", 200, `"downloadRole":false`)
+	policy.Store(0)
+	beforeNone := upstreamCalls.Load()
+	call("/rest/getMusicFolders?f=json&apiKey=valid-key", "", 200, `"musicFolder":[]`)
+	call("/rest/getScanStatus?f=json&apiKey=valid-key", "", 200, `"count":0`)
+	call("/rest/stream?f=json&id=local&apiKey=valid-key", "", 200, `"code":70`)
+	call("/rest/stream?f=json&id=yt:"+remoteID+"&apiKey=valid-key", "", 200, `"code":70`)
+	if upstreamCalls.Load() != beforeNone {
+		t.Fatal("no-access account reached upstream")
+	}
+	policy.Store(16)
+	call("/rest/search3?f=json&query=tune&apiKey=valid-key", "", 503, "Authorization unavailable")
 	disabled.Store(true)
 	before := upstreamCalls.Load()
 	call("/rest/stream?f=json&id=yt:"+remoteID+"&apiKey=valid-key", "", 200, `"code":40`)

@@ -13,6 +13,7 @@ type AdminAccount struct {
 	Role                      Role
 	Disabled, PasswordSet     bool
 	Revision                  int64
+	Permissions               LibraryPermissions
 }
 
 type AdminPage struct {
@@ -21,7 +22,7 @@ type AdminPage struct {
 }
 
 func adminAccount(u User) AdminAccount {
-	return AdminAccount{u.ID, u.Username, u.DisplayName, u.Role, u.Disabled, u.PasswordHash != "", u.Revision}
+	return AdminAccount{u.ID, u.Username, u.DisplayName, u.Role, u.Disabled, u.PasswordHash != "", u.Revision, LibraryAll}
 }
 
 // The private extension keeps the base Store contract unchanged. Mutations
@@ -60,7 +61,9 @@ func (m adminMutation) apply(u User) (User, error) {
 		}
 		u.PasswordHash = m.hash
 	default:
-		return User{}, ErrInvalid
+		if _, ok := parseLibraryPermissionAction(m.action); !ok {
+			return User{}, ErrInvalid
+		}
 	}
 	if err := validateUser(u); err != nil {
 		return User{}, err
@@ -153,7 +156,9 @@ func (s *Service) AdminMemberAction(ctx context.Context, token, target string, r
 			return err
 		}
 	default:
-		return ErrInvalid
+		if _, ok := parseLibraryPermissionAction(action); !ok || password != "" {
+			return ErrInvalid
+		}
 	}
 	if err = ctx.Err(); err != nil {
 		return err

@@ -14,10 +14,11 @@ import (
 // multiuserBrowser is a separate entry point, not a modification of legacy
 // shared credentials. Only this wrapper creates session-authenticated adapters.
 type multiuserBrowser struct {
-	store  *library.Store
-	auth   *webauth.Handler
-	music  bool
-	remote *subsonic.RemoteMusic
+	store      *library.Store
+	auth       *webauth.Handler
+	music      bool
+	remote     *subsonic.RemoteMusic
+	videoViews library.VideoViewCache
 }
 
 func NewMultiuserBrowser(store *library.Store, auth *webauth.Handler) (http.Handler, error) {
@@ -92,6 +93,15 @@ func (b *multiuserBrowser) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
+	mask, err := b.auth.LibraryAccess(r.Context(), principal)
+	if err != nil || !mask.Valid() {
+		if errors.Is(err, identity.ErrUnauthorized) {
+			http.Error(w, "Unauthorized", 401)
+		} else {
+			http.Error(w, "Authorization unavailable", 503)
+		}
+		return
+	}
 	// No legacy credentials, Cast or public artwork are copied. Every request
 	// (including a seek) must resolve the browser session again. Do not pass
 	// incoming account headers into the library/provider dispatcher.
@@ -99,7 +109,22 @@ func (b *multiuserBrowser) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	for _, key := range []string{"Cookie", "Authorization", "X-Emby-Token", "X-MediaBrowser-Token", "X-Emby-Authorization", "Referer"} {
 		clean.Header.Del(key)
 	}
-	(&Adapter{Store: b.store, sessionUser: principal.Username, Music: b.music, Remote: b.remote}).ServeHTTP(privateBrowserWriter{w}, clean)
+	view, remote, music := b.permissionView(mask)
+	if musicRoute && !music {
+		http.NotFound(w, r)
+		return
+	}
+	if p == "/browse/music" && q.Get("kind") == "lyrics" {
+		x := view.Load()
+		if x != nil && x.Music != nil {
+			id := q.Get("id")
+			if x.Music.Tracks[id] == nil && !(remote != nil && subsonic.IsRemoteTrack(id)) {
+				http.NotFound(w, r)
+				return
+			}
+		}
+	}
+	(&Adapter{Store: view, sessionUser: principal.Username, Music: music, Remote: remote}).ServeHTTP(privateBrowserWriter{w}, clean)
 }
 
 // Media helpers may replace Cache-Control for artwork. Force no-store at the

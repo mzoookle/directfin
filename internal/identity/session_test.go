@@ -316,7 +316,7 @@ func TestBoltV1Migration(t *testing.T) {
 		t.Fatalf("migration lost account: %v", e)
 	}
 	e = db.(*boltStore).db.View(func(tx *bolt.Tx) error {
-		if string(tx.Bucket(metadataBucket).Get([]byte("version"))) != "6" || tx.Bucket(sessionsBucket) == nil {
+		if string(tx.Bucket(metadataBucket).Get([]byte("version"))) != "7" || tx.Bucket(sessionsBucket) == nil {
 			return errors.New("schema not upgraded")
 		}
 		return nil

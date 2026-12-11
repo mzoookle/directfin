@@ -37,7 +37,15 @@ func (s *boltStore) listAccounts(ctx context.Context, after string) (page AdminP
 			if u.Username != string(k) {
 				return ErrInvalid
 			}
-			page.Accounts = append(page.Accounts, adminAccount(u))
+			a := adminAccount(u)
+			a.Permissions, err = readLibraryPermissions(tx.Bucket(libraryPermissionsBucket), u.ID)
+			if err != nil {
+				return err
+			}
+			if u.Role == RoleAdmin {
+				a.Permissions = LibraryAll
+			}
+			page.Accounts = append(page.Accounts, a)
 		}
 		return nil
 	})
@@ -89,6 +97,15 @@ func (s *boltStore) mutateMember(ctx context.Context, m adminMutation) error {
 				if err := b.Delete([]byte(target.ID)); err != nil {
 					return err
 				}
+			}
+		}
+		if mask, ok := parseLibraryPermissionAction(m.action); ok {
+			b := tx.Bucket(libraryPermissionsBucket)
+			if b == nil {
+				return ErrInvalid
+			}
+			if err := b.Put([]byte(target.ID), []byte{byte(mask)}); err != nil {
+				return err
 			}
 		}
 		return writeBoltUser(users, target)

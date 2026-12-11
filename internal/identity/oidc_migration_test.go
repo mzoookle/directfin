@@ -64,7 +64,7 @@ func TestBoltV3OIDCMigration(t *testing.T) {
 		}
 	}
 	e = db.(*boltStore).db.View(func(tx *bolt.Tx) error {
-		if string(tx.Bucket(metadataBucket).Get([]byte("version"))) != "6" || tx.Bucket(oidcLinksBucket) == nil || tx.Bucket(oidcUsersBucket) == nil {
+		if string(tx.Bucket(metadataBucket).Get([]byte("version"))) != "7" || tx.Bucket(oidcLinksBucket) == nil || tx.Bucket(oidcUsersBucket) == nil {
 			t.Fatal("migration incomplete")
 		}
 		return nil

@@ -21,6 +21,7 @@ func NewMultiuserAdapter(base *Adapter, service *identity.Service) (*Adapter, er
 	}
 	a := base.forPrincipal(identity.Principal{}, "")
 	a.multiuser = service
+	a.videoViews = &library.VideoViewCache{}
 	return a, nil
 }
 
@@ -101,9 +102,15 @@ func (s *Adapter) serveMultiuser(w http.ResponseWriter, r *http.Request, path st
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
+	view, err := s.authorizedVideoView(r, p)
+	if err != nil {
+		multiuserError(w, err)
+		return
+	}
 	// The fresh adapter carries only the verified principal and this request's
 	// bearer token. It never mutates the base adapter or shares user state.
 	a := s.forPrincipal(p, token)
+	a.Store = view
 	if s.playbackGrants != nil {
 		a.issuePlaybackGrant = func(item, source string) (string, error) {
 			return s.playbackGrants.Issue(r.Context(), protocol, token, item, source)
