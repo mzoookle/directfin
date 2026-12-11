@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.3.0 — Multiuser authentication
+
+- Opt-in bbolt or PostgreSQL identity storage (schema v7), individual accounts, revocable protocol sessions and optional OIDC/Keycloak login.
+- Account/profile menu, administrator controls, four independent library permission categories, encrypted music app passwords and digest-only API keys.
+- Permission-aware Jellyfin, Emby, Subsonic, Web and session-bound Chromecast receiver grants; bounded authentication reads and Cast metrics.
+- Single-user operation remains the default; Plex and DLNA are prohibited in multiuser mode. See [release notes](docs/releases/v1.3.0.md) and [multiuser deployment](docs/multiuser.md).
+
 ## v1.2.0 — Hybrid music
 
 - Optional Invidious streaming and YouTube Music catalog, local-first search and artist/album discovery, artwork, finite radio, unified lyrics and single-track remote Cast.

@@ -3,7 +3,7 @@
 ![Directfin — Less server. More media.](assets/branding/github-social-preview.png)
 
 **Less server. More media.**
-A standalone Go standard-library-only, read-only movie/TV/music server implementing small Jellyfin-, Emby- and Plex-compatible API subsets. Optional Subsonic music API, LAN-only UPnP AV/DLNA, and an embedded browser with Google Cast. Local by default; optional Invidious remote music and a separately deployable YouTube Music metadata catalog add hybrid discovery, artwork, radio and lyrics. No database, FFmpeg, transcoding or STRM. Not affiliated with Jellyfin, Emby, Plex, ARVIO or YouTube.
+A lightweight Go, read-only movie/TV/music server implementing small Jellyfin-, Emby- and Plex-compatible API subsets. Optional Subsonic music API, LAN-only UPnP AV/DLNA, and an embedded browser with Google Cast. Local by default; optional Invidious remote music and a separately deployable YouTube Music metadata catalog add hybrid discovery, artwork, radio and lyrics. Single-user mode requires no database; opt-in multiuser mode supports bbolt or PostgreSQL, individual library permissions and optional OpenID Connect (OIDC). Plex and DLNA are single-user only. No FFmpeg, transcoding or STRM. Not affiliated with Jellyfin, Emby, Plex, ARVIO or YouTube.
 
 ## Brand and web experience
 
@@ -46,7 +46,14 @@ No server-side transcoding or remuxing is available. Playback depends on the pla
 
 The official Linux AMD64 and ARM64 images are published to `ghcr.io/mzoookle/directfin`. For a new installation, download the [Compose example](compose.example.yaml) and [environment template](.env.example) from the same release, then follow the [installation guide](docs/installation.md) to configure credentials and read-only library mounts. Use `DIRECTFIN_IMAGE` in `.env` to select a specific release or a locally built image. The `latest` tag tracks stable releases only.
 
+## Multiuser mode (v1.3.0)
+
+Choose the [multiuser deployment guide](docs/multiuser.md) for account setup, database choice, library permissions, Keycloak, Cast, reverse-proxy routing and backups. Use [the multiuser environment template](.env.multiuser.example) and either [bbolt Compose](compose.multiuser.example.yaml) or [PostgreSQL Compose](compose.multiuser-postgres.example.yaml). [Incus configuration](docs/multiuser-incus.md) is also available. Existing single-user deployments remain the default and use the original examples.
+
 ## Run from source or a standalone binary
+
+The following is a single-user example.
+
 Requires Linux and a currently security-supported Go toolchain to build. Build with `go build -o directfin ./cmd/directfin` or use the Containerfile. Set both video library directories (even if one is empty) when any video adapter is enabled. A Subsonic-only configuration does not require video directories.
 
 ```sh
@@ -100,6 +107,8 @@ Disclosure of AI Use for some development, branding, and documentation.
 
 ## Documentation
 
+- [Multiuser installation and operations](docs/multiuser.md) — accounts, databases, permissions, SSO, proxy routing and backup/restore.
+- [Multiuser Incus deployment](docs/multiuser-incus.md) — native configuration and mapped storage.
 - [Installation and upgrades](docs/installation.md) — Docker, Podman, Incus and standalone Linux binaries.
 - [Configuration and deployment](docs/configuration.md) — all environment settings, music, DLNA, Cast and cache options.
 - [Hybrid music guide](docs/remote-music.md) — optional catalog, Invidious, radio, lyrics, network setup and troubleshooting.

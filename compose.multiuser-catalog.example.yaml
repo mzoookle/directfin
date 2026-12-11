@@ -1,0 +1,9 @@
+# Optional overlay for either multiuser Compose file.
+# Set DIRECTFIN_REMOTE_MUSIC_ENABLED=true, DIRECTFIN_INVIDIOUS_URL, and
+# DIRECTFIN_YTMUSIC_API_URL=http://ytmusic-catalog:8080 in .env.multiuser.
+# Add -f compose.multiuser-catalog.example.yaml to the same Compose command.
+services:
+  ytmusic-catalog:
+    image: ${DIRECTFIN_YTMUSIC_IMAGE:-ghcr.io/mzoookle/directfin-ytmusic-catalog:1.3.0}
+    restart: unless-stopped
+    # No published port: the catalog does not authenticate inbound requests.
