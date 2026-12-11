@@ -1,4 +1,16 @@
 'use strict';
+const accountMenu = document.getElementById('session-account');
+if (accountMenu) {
+  document.addEventListener('click', event => {
+    if (accountMenu.open && !accountMenu.contains(event.target)) accountMenu.open = false;
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && accountMenu.open) {
+      accountMenu.open = false;
+      accountMenu.querySelector('summary').focus();
+    }
+  });
+}
 const say = s => { const el = document.getElementById('cast-status') || document.querySelector('.hint'); if (el) el.textContent = s; };
 function receiverURL(button) {
   const u = new URL(button.dataset.url);

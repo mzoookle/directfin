@@ -147,7 +147,15 @@ func (b *multiuserBrowser) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		b.serveCastController(w, r, view.Load(), remote, music)
 		return
 	}
-	(&Adapter{Store: view, sessionUser: principal.Username, Music: music, Remote: remote, Cast: b.castGrants != nil && page, CastBase: b.castBase}).ServeHTTP(privateBrowserWriter{w}, clean)
+	var csrf string
+	if page {
+		csrf, err = b.auth.LibraryFormToken(w, r)
+		if err != nil {
+			http.Error(w, "Account menu unavailable", 503)
+			return
+		}
+	}
+	(&Adapter{Store: view, sessionUser: principal.Username, accountCSRF: csrf, accountAdmin: principal.Role == identity.RoleAdmin, Music: music, Remote: remote, Cast: b.castGrants != nil && page, CastBase: b.castBase}).ServeHTTP(privateBrowserWriter{w}, clean)
 }
 
 // Media helpers may replace Cache-Control for artwork. Force no-store at the

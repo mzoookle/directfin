@@ -109,6 +109,35 @@ func testMultiuserMusicPreview(t *testing.T, c config.Config) {
 		}
 		return w
 	}
+	// The account dropdown is available even before music credentials exist.
+	_, menuToken, e := svc.Login(ctx, "web", alice.Username, password)
+	if e != nil {
+		t.Fatal(e)
+	}
+	menuPage := call("GET", "/browse/", menuToken, "", nil, 200)
+	var menuCSRF string
+	for _, cookie := range menuPage.Result().Cookies() {
+		if cookie.Name == "__Host-directfin-csrf" {
+			menuCSRF = cookie.Value
+			if !cookie.Secure || !cookie.HttpOnly || cookie.Path != "/" {
+				t.Fatal("unsafe menu CSRF cookie")
+			}
+		}
+	}
+	if menuCSRF == "" || !strings.Contains(menuPage.Body.String(), `name="csrf" value="`+menuCSRF+`"`) || menuPage.Header().Get("Referrer-Policy") != "same-origin" || menuPage.Header().Get("Cache-Control") != "private, no-store" {
+		t.Fatal("account menu form or headers missing")
+	}
+	if strings.Contains(menuPage.Body.String(), `href="/browse/auth/admin"`) || strings.Contains(menuPage.Body.String(), menuToken) {
+		t.Fatal("member menu contains admin link or session token")
+	}
+	if !strings.Contains(call("GET", "/browse/", admin, "", nil, 200).Body.String(), `href="/browse/auth/admin"`) {
+		t.Fatal("administrator menu missing admin link")
+	}
+	call("GET", "/browse/auth/logout", menuToken, menuCSRF, nil, 405)
+	call("POST", "/browse/auth/logout", menuToken, menuCSRF, nil, 403)
+	call("POST", "/browse/auth/logout", menuToken, menuCSRF, url.Values{"csrf": {menuCSRF}}, 303)
+	call("GET", "/browse/", menuToken, "", nil, 303)
+	call("GET", "/browse/", at, "", nil, 200) // Other session survives.
 	// Browser music needs only the browser session, before app credentials exist.
 	for _, path := range []string{"/browse/music", "/browse/music?kind=artists", "/browse/music?kind=albums", "/browse/music?kind=tracks", "/browse/music?kind=album&id=album", "/browse/?q=Sample&scope=music"} {
 		w := call("GET", path, at, "", nil, 200)

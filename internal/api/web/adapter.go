@@ -34,7 +34,9 @@ type Adapter struct {
 	Cast        bool
 	CastBase    string
 	// Set only on a request-local adapter after cookie authentication.
-	sessionUser string
+	sessionUser  string
+	accountCSRF  string
+	accountAdmin bool
 }
 type entry struct {
 	RadioLink string
@@ -48,6 +50,8 @@ type entry struct {
 type view struct {
 	RemoteMusic bool
 	AccountUser string
+	AccountCSRF string
+	AccountAdmin bool
 	QueueRadio bool
 	QueueAlbum bool
 	Title, Search, Parent, Prev, Next, CastBase string
@@ -80,6 +84,10 @@ func (a *Adapter) login(w http.ResponseWriter, r *http.Request) bool {
 }
 func (a *Adapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Referrer-Policy", "no-referrer")
+	if a.accountCSRF != "" {
+		// Preserve the Origin header on same-origin form POSTs.
+		w.Header().Set("Referrer-Policy", "same-origin")
+	}
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "no-store")
 	if strings.HasPrefix(r.URL.Path, "/browse/cast-art/") && a.Music && a.Cast {

@@ -183,3 +183,22 @@ main{padding:18px 16px}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}
 }
+.account-menu{position:relative;flex:none}
+.account-menu>summary{display:grid;place-items:center;width:44px;height:44px;border:1px solid #3b5777;border-radius:50%;background:#112c47;color:var(--cyan);cursor:pointer;list-style:none}
+.account-menu>summary::-webkit-details-marker{display:none}
+.account-menu>summary:hover,.account-menu[open]>summary{border-color:var(--cyan);background:#173c59}
+.account-menu>summary .icon{width:24px;height:24px}
+.account-dropdown{position:absolute;right:0;top:calc(100% + 10px);width:min(248px,calc(100vw - 32px));padding:8px;background:var(--surface);border:1px solid #3b5777;border-radius:12px;box-shadow:0 12px 32px #0007;z-index:4}
+.account-identity{padding:8px 10px 12px;margin-bottom:5px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.account-identity small,.account-identity strong{display:block}
+.account-identity small{font-size:11px;color:var(--muted)}
+.account-dropdown a,.account-dropdown button{display:block;width:100%;border:0;border-radius:7px;background:transparent;color:var(--text);padding:10px;text-align:left;font-size:14px}
+.account-dropdown form{margin:0;border-top:1px solid var(--line);padding-top:5px;margin-top:5px}
+.account-dropdown button{color:#f5b2b2}
+.account-dropdown a:hover,.account-dropdown button:hover{background:#153b69}
+@media(max-width:760px){
+.topbar.has-account{position:relative}
+.topbar.has-account .brand{width:auto}
+.topbar.has-account .account-menu{margin-left:auto;order:1}
+.topbar.has-account #search-form{flex:1 0 100%;order:2}
+}
