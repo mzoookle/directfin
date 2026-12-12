@@ -4,7 +4,6 @@ package invidious
 import (
 	"crypto/cipher"
 	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"io"
@@ -27,6 +26,8 @@ type Config struct {
 	Key               string
 	PublicURL         string
 	UpstreamPublicURL string
+	AuthMode          string
+	GrantSecret       string
 }
 
 // Load is opt-in and independent of the OpenSubsonic remote music feature.
@@ -43,6 +44,8 @@ func Load(getenv func(string) string) (Config, bool, error) {
 		return Config{}, false, nil
 	}
 	c := Config{Listen: getenv("DIRECTFIN_INVIDIOUS_LISTEN"), Upstream: getenv("DIRECTFIN_INVIDIOUS_URL"), Key: getenv("DIRECTFIN_INVIDIOUS_TEST_KEY")}
+	c.AuthMode = getenv("DIRECTFIN_INVIDIOUS_AUTH_MODE")
+	c.GrantSecret = getenv("DIRECTFIN_INVIDIOUS_GRANT_SECRET")
 	c.PublicURL = getenv("DIRECTFIN_INVIDIOUS_PUBLIC_URL")
 	c.UpstreamPublicURL = getenv("DIRECTFIN_INVIDIOUS_UPSTREAM_PUBLIC_URL")
 	if c.Listen == "" {
@@ -55,6 +58,8 @@ func Load(getenv func(string) string) (Config, bool, error) {
 }
 
 type Adapter struct {
+	auth          Authorizer
+	authSlots     chan struct{}
 	origin        *url.URL
 	key           [32]byte
 	client        *http.Client
@@ -66,18 +71,37 @@ type Adapter struct {
 }
 
 func New(c Config) (*Adapter, error) {
+	return newAdapter(c, nil)
+}
+
+func NewMultiuser(c Config, auth Authorizer) (*Adapter, error) {
+	if auth == nil || c.AuthMode != "multiuser" {
+		return nil, errors.New("multiuser Invidious authorization required")
+	}
+	return newAdapter(c, auth)
+}
+
+func newAdapter(c Config, auth Authorizer) (*Adapter, error) {
 	u, err := url.Parse(c.Upstream)
 	if err != nil || u == nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.Opaque != "" {
 		return nil, errors.New("DIRECTFIN_INVIDIOUS_URL must be an HTTP(S) origin")
 	}
-	if len(c.Key) < 32 || len(c.Key) > 256 || strings.IndexFunc(c.Key, func(r rune) bool { return r < 33 || r > 126 }) >= 0 {
-		return nil, errors.New("DIRECTFIN_INVIDIOUS_TEST_KEY must be 32-256 printable non-space ASCII characters")
+	if c.AuthMode == "multiuser" {
+		if auth == nil || c.Key != "" || !validGrantSecret(c.GrantSecret) {
+			return nil, errors.New("multiuser Invidious requires an authorizer, a dedicated 64-character hex grant secret and no preview key")
+		}
+	} else if c.AuthMode == "" || c.AuthMode == "preview" {
+		if auth != nil || c.GrantSecret != "" || len(c.Key) < 32 || len(c.Key) > 256 || strings.IndexFunc(c.Key, func(r rune) bool { return r < 33 || r > 126 }) >= 0 {
+			return nil, errors.New("preview Invidious requires a 32-256 character test key and no multiuser grant secret")
+		}
+	} else {
+		return nil, errors.New("invalid DIRECTFIN_INVIDIOUS_AUTH_MODE")
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = nil
 	transport.MaxIdleConnsPerHost = 8
 	transport.MaxConnsPerHost = 8
-	a := &Adapter{origin: u, key: sha256.Sum256([]byte(c.Key)), client: &http.Client{Transport: transport, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, slots: make(chan struct{}, 8)}
+	a := &Adapter{auth: auth, authSlots: make(chan struct{}, 16), origin: u, key: sha256.Sum256([]byte(c.Key)), client: &http.Client{Transport: transport, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, slots: make(chan struct{}, 8)}
 	if err := a.initPlayback(c); err != nil {
 		return nil, err
 	}
@@ -95,19 +119,15 @@ func fail(w http.ResponseWriter, status int, msg string) {
 
 func (a *Adapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	if a.public != nil && r.URL.Path == "/videoplayback" && r.URL.Query().Has("df") {
 		a.serveMedia(w, r)
 		return
 	}
-	supplied := r.Header.Values(KeyHeader)
-	if len(supplied) != 1 {
-		fail(w, 401, "credentials required")
-		return
-	}
-	hash := sha256.Sum256([]byte(supplied[0]))
-	if subtle.ConstantTimeCompare(hash[:], a.key[:]) != 1 {
-		fail(w, 401, "invalid credentials")
+	subject, status := a.authorize(r)
+	if status != 0 {
+		authFailure(w, status)
 		return
 	}
 	if r.Method != http.MethodGet {
@@ -120,7 +140,7 @@ func (a *Adapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a.public != nil && (videoPath.MatchString(r.URL.Path) || dashPath.MatchString(r.URL.Path)) {
-		a.servePlaybackMetadata(w, r)
+		a.servePlaybackMetadata(w, r, subject)
 		return
 	}
 	if r.URL.Path == "/api/v1/stats" {

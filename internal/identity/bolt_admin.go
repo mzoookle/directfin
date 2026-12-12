@@ -44,6 +44,12 @@ func (s *boltStore) listAccounts(ctx context.Context, after string) (page AdminP
 			}
 			if u.Role == RoleAdmin {
 				a.Permissions = LibraryAll
+			} else {
+				r, err := readBoltInvidious(tx.Bucket(invidiousBucket), u.ID)
+				if err != nil {
+					return err
+				}
+				a.RemoteVideo = r.Allowed
 			}
 			page.Accounts = append(page.Accounts, a)
 		}
@@ -105,6 +111,11 @@ func (s *boltStore) mutateMember(ctx context.Context, m adminMutation) error {
 				return ErrInvalid
 			}
 			if err := b.Put([]byte(target.ID), []byte{byte(mask)}); err != nil {
+				return err
+			}
+		}
+		if m.action == "remote-video-enable" || m.action == "remote-video-disable" {
+			if err := writeBoltInvidious(tx.Bucket(invidiousBucket), target.ID, invidiousRecord{Allowed: m.action == "remote-video-enable"}); err != nil {
 				return err
 			}
 		}

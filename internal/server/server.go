@@ -228,11 +228,8 @@ func Run() error {
 		return err
 	}
 	var inv http.Handler
-	if invEnabled {
-		inv, err = invidious.New(invConfig)
-		if err != nil {
-			return err
-		}
+	if invEnabled && invConfig.AuthMode == "multiuser" && (!c.Multiuser || !c.Web || invConfig.PublicURL == "") {
+		return errors.New("Invidious multiuser mode requires Directfin multiuser, Web and a public Invidious origin")
 	}
 	store := &library.Store{}
 	var multi *multiuserAdapters
@@ -242,11 +239,30 @@ func Run() error {
 			return err
 		}
 		defer db.Close()
-		multi, err = buildMultiuserAdapters(c, store, identity.NewService(db))
+		service := identity.NewService(db)
+		var invWeb invidiousWebConfig
+		if invEnabled && invConfig.AuthMode == "multiuser" {
+			credentials, err := identity.NewInvidiousCredentials(service)
+			if err != nil {
+				return errors.New("could not initialize Invidious credentials")
+			}
+			inv, err = invidious.NewMultiuser(invConfig, invidiousAuthorizer{credentials: credentials})
+			if err != nil {
+				return err
+			}
+			invWeb = invidiousWebConfig{credentials: credentials, origin: invConfig.PublicURL}
+		}
+		multi, err = buildMultiuserAdapters(c, store, service, invWeb)
 		if err != nil {
 			return err
 		}
 		slog.Info("multiuser authentication enabled", "driver", c.DatabaseDriver)
+	}
+	if invEnabled && inv == nil {
+		inv, err = invidious.New(invConfig)
+		if err != nil {
+			return err
+		}
 	}
 	monitor := newMonitorWithAdapters(c, store, multi)
 	slog.Info("API configuration", "jellyfin", c.Jellyfin, "emby", c.Emby, "plex", c.Plex, "dlna", c.DLNA, "web", c.Web, "cast", c.Cast, "subsonic", c.Subsonic)

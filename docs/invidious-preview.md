@@ -178,3 +178,77 @@ requests. Keep the web route protected on the public proxy; use a trusted privat
 upstream that serves both paths. Never log the signed query or watch-page HTML.
 This scanner intentionally supports the current Invidious player markup, not
 arbitrary HTML layouts. Live integration requires a real Companion instance.
+
+## Phase 2a: opt-in multiuser authentication (historical; superseded by Phase 2b)
+
+This private preview can now reuse the existing revocable OpenSubsonic API key
+from the authenticated web music credentials page. It is intentionally a
+shared credential across these two APIs, not a dedicated Invidious key yet.
+The feature is opt-in and requires multiuser mode and OpenSubsonic enabled.
+Only enabled accounts with **all four** existing library permissions may use
+this adapter until a separate remote-video policy is available. No role bypass
+is granted. Existing permission defaults still apply; audit all accounts before
+switching modes. Keep the listener private during this phase.
+
+```dotenv
+DIRECTFIN_INVIDIOUS_AUTH_MODE=multiuser
+DIRECTFIN_INVIDIOUS_GRANT_SECRET=<unique random 64 hex characters>
+```
+
+Generate the grant secret with `openssl rand -hex 32`. Remove (unset)
+`DIRECTFIN_INVIDIOUS_TEST_KEY` rather than leaving a shared-key fallback. The
+existing public origin and upstream configuration are unchanged. An unset auth
+mode retains the old private preview behavior. The multiuser mode fails startup
+if its prerequisites are absent or if a preview key is configured. Switch Videre's
+`X-Directfin-API-Key` custom header to the user's existing OpenSubsonic API key
+(or generate one in the web profile). Do not use the web password/session token.
+Rotating a key affects both APIs. A separate credential lifecycle is deferred.
+
+Every protected request checks current key, enabled state and permissions.
+Playback grants use a separate encryption secret and contain the user ID,
+account revision and SHA-256 credential digest (never the reusable key).
+Every new range/media request revalidates current state and permissions; a
+provided API key must match the grant's original credential. Headerless media
+requests retain bearer-grant semantics. Rotation, revocation, account disable,
+revision change or permission restriction deny subsequent requests; already
+open streams are not forcibly terminated. Old preview grants cannot be used in
+multiuser mode. Continue to avoid logging signed URLs and headers. No database
+migration or new external dependency is required. Account APIs remain blocked.
+
+Run the adapter tests, full Go suite, race detector, vet, and build. Use a
+separate test account to verify rotation/revocation and permission restrictions
+without breaking other clients. Reopen playback after key rotation. Run the
+PostgreSQL integration tests with a disposable test database via
+`DIRECTFIN_TEST_POSTGRES_URL` when available.
+
+## Phase 2b: dedicated Invidious credentials and remote video access
+
+Multiuser mode now uses dedicated `dfiv.` API keys, not OpenSubsonic `dfsk.`
+keys. The identity schema upgrades automatically to v8 for bbolt and PostgreSQL.
+Back up the identity database before upgrading; older binaries cannot open v8.
+The existing configuration stays the same, but multiuser Web and a configured
+Invidious public origin are now required to issue keys. OpenSubsonic need not be
+enabled. Do not change the grant secret or reintroduce the preview key.
+
+In Administration, expand Remote video for a member and enable it explicitly.
+All existing and new members default to denied; administrators retain access.
+The mixed Invidious API requires both Remote video and Remote music for members,
+not local movies, TV or local music. The Remote video permission is separate
+from the original four-bit library mask. Changing it increments the member's
+revision and invalidates sessions and Invidious credentials. Existing
+OpenSubsonic credentials are not changed by Remote video permission edits.
+
+Sign in again if required and open Your account > Invidious > Manage Invidious
+credentials (`/browse/auth/invidious`). Generate a key, copy it once, and replace
+the value of `X-Directfin-API-Key` in Videre. Never share the key. Rotation or
+revocation does not affect OpenSubsonic. The key is stored only as a digest
+bound to the current account revision; revision changes (including password
+changes, disabling or admin revocation) require a new key. A disabled account
+cannot use its old key after re-enabling. All new requests including playback
+ranges revalidate key digest, revision and permissions in a single store snapshot.
+Existing open streams are not forcibly terminated. No upstream account routes
+are enabled. Preview mode remains separate and should not be publicly exposed.
+
+Run all Go tests, race detector and vet, plus the dedicated bbolt and PostgreSQL
+credential tests with a disposable database. Check the profile and administration
+pages, key isolation, rotation, revocation, mixed permissions, and existing APIs.

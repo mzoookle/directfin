@@ -177,19 +177,19 @@ func TestPlaybackRejections(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, raw := range []string{"https://evil.example/videoplayback?x=1", "/login?x=1", "/companion/admin?x=1", "/videoplayback", "/videoplayback%2f?x=1"} {
-		if _, e := a.rewriteMedia(raw, a.origin); e == nil {
+		if _, e := a.rewriteMedia(raw, a.origin, GrantSubject{}); e == nil {
 			t.Errorf("accepted %s", raw)
 		}
 	}
 	for _, body := range []string{`<!DOCTYPE MPD><MPD/>`, `<MPD type="dynamic"><BaseURL>/videoplayback?x=1</BaseURL></MPD>`, `<MPD><BaseURL>https://evil.example/videoplayback?x=1</BaseURL></MPD>`, `<MPD><SegmentTemplate media="https://evil.example/$Number$"/></MPD>`, `<MPD><Period xlink:href="https://evil.example"/></MPD>`} {
-		if _, e := a.rewriteDASH([]byte(body), a.origin); e == nil {
+		if _, e := a.rewriteDASH([]byte(body), a.origin, GrantSubject{}); e == nil {
 			t.Errorf("accepted MPD %s", body)
 		}
 	}
-	raw, _ := json.Marshal(mediaGrant{"/videoplayback", "x=1", time.Now().Add(-time.Minute).Unix()})
+	raw, _ := json.Marshal(mediaGrant{Path: "/videoplayback", Query: "x=1", Expires: time.Now().Add(-time.Minute).Unix()})
 	nonce := make([]byte, a.grants.NonceSize())
 	token := base64.RawURLEncoding.EncodeToString(a.grants.Seal(nonce, nonce, raw, []byte("directfin-media-v1")))
-	if _, e := a.openMedia(token); e == nil {
+	if _, _, e := a.openMedia(token); e == nil {
 		t.Fatal("expired grant accepted")
 	}
 }

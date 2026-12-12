@@ -54,6 +54,9 @@ func (a *Adapter) initPlayback(c Config) error {
 		}
 	}
 	key := sha256.Sum256([]byte("directfin-invidious-media-v1\x00" + c.Key))
+	if a.auth != nil {
+		key = sha256.Sum256([]byte("directfin-invidious-multiuser-media-v1\x00" + c.GrantSecret))
+	}
 	block, err := aes.NewCipher(key[:])
 	if err != nil {
 		return err
@@ -104,13 +107,14 @@ func (a *Adapter) upstream(u *url.URL) string {
 type mediaGrant struct {
 	Path, Query string
 	Expires     int64
+	Subject     GrantSubject `json:"subject,omitempty"`
 }
 
-func (a *Adapter) sealMedia(u *url.URL) (string, error) {
+func (a *Adapter) sealMedia(u *url.URL, subject GrantSubject) (string, error) {
 	if !mediaPath(u.Path) || u.RawQuery == "" {
 		return "", errors.New("unsupported media path")
 	}
-	raw, e := json.Marshal(mediaGrant{u.Path, u.RawQuery, time.Now().Add(grantTTL).Unix()})
+	raw, e := json.Marshal(mediaGrant{Path: u.Path, Query: u.RawQuery, Expires: time.Now().Add(grantTTL).Unix(), Subject: subject})
 	if e != nil {
 		return "", e
 	}
@@ -124,34 +128,37 @@ func (a *Adapter) sealMedia(u *url.URL) (string, error) {
 	v.RawQuery = "df=" + token
 	return v.String(), nil
 }
-func (a *Adapter) openMedia(token string) (*url.URL, error) {
+func (a *Adapter) openMedia(token string) (*url.URL, GrantSubject, error) {
 	invalid := errors.New("invalid or expired media grant")
 	if len(token) > 16000 {
-		return nil, invalid
+		return nil, GrantSubject{}, invalid
 	}
 	b, e := base64.RawURLEncoding.DecodeString(token)
 	if e != nil || len(b) < a.grants.NonceSize()+a.grants.Overhead() {
-		return nil, invalid
+		return nil, GrantSubject{}, invalid
 	}
 	n := a.grants.NonceSize()
 	raw, e := a.grants.Open(nil, b[:n], b[n:], []byte("directfin-media-v1"))
 	if e != nil {
-		return nil, invalid
+		return nil, GrantSubject{}, invalid
 	}
 	var g mediaGrant
 	if json.Unmarshal(raw, &g) != nil || g.Expires <= time.Now().Unix() || !mediaPath(g.Path) || g.Query == "" || len(g.Query) > maxMediaQuery {
-		return nil, invalid
+		return nil, GrantSubject{}, invalid
 	}
-	return &url.URL{Path: g.Path, RawQuery: g.Query}, nil
+	if (a.auth != nil && !g.Subject.valid()) || (a.auth == nil && g.Subject != (GrantSubject{})) {
+		return nil, GrantSubject{}, invalid
+	}
+	return &url.URL{Path: g.Path, RawQuery: g.Query}, g.Subject, nil
 }
-func (a *Adapter) rewriteMedia(raw string, base *url.URL) (string, error) {
+func (a *Adapter) rewriteMedia(raw string, base *url.URL, subject GrantSubject) (string, error) {
 	u, e := a.approved(raw, base)
 	if e != nil {
 		return "", e
 	}
-	return a.sealMedia(u)
+	return a.sealMedia(u, subject)
 }
-func (a *Adapter) servePlaybackMetadata(w http.ResponseWriter, r *http.Request) {
+func (a *Adapter) servePlaybackMetadata(w http.ResponseWriter, r *http.Request, subject GrantSubject) {
 	select {
 	case a.slots <- struct{}{}:
 		defer func() { <-a.slots }()
@@ -221,10 +228,10 @@ func (a *Adapter) servePlaybackMetadata(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if isDash {
-		body, e = a.rewriteDASH(body, &target)
+		body, e = a.rewriteDASH(body, &target, subject)
 		typ = "application/dash+xml"
 	} else {
-		body, e = a.rewriteVideo(body, &target, r.URL.Path)
+		body, e = a.rewriteVideo(body, &target, r.URL.Path, subject)
 	}
 	if e != nil || len(body) > maxBody {
 		fail(w, 502, "unsupported playback metadata")
@@ -233,7 +240,7 @@ func (a *Adapter) servePlaybackMetadata(w http.ResponseWriter, r *http.Request) 
 	w.Header().Set("Content-Type", typ)
 	_, _ = w.Write(body)
 }
-func (a *Adapter) rewriteVideo(body []byte, base *url.URL, path string) ([]byte, error) {
+func (a *Adapter) rewriteVideo(body []byte, base *url.URL, path string, subject GrantSubject) ([]byte, error) {
 	var v map[string]any
 	if json.Unmarshal(body, &v) != nil || v == nil {
 		return nil, errors.New("invalid video JSON")
@@ -248,7 +255,7 @@ func (a *Adapter) rewriteVideo(body []byte, base *url.URL, path string) ([]byte,
 					continue
 				}
 				raw, _ := m["url"].(string)
-				rewritten, e := a.rewriteMedia(raw, base)
+				rewritten, e := a.rewriteMedia(raw, base, subject)
 				if e != nil {
 					continue
 				}
@@ -276,7 +283,7 @@ func (a *Adapter) rewriteVideo(body []byte, base *url.URL, path string) ([]byte,
 
 // Static, single-file SegmentBase manifests only. Reject dynamic/template and
 // external-resource features instead of forwarding unvalidated URLs.
-func (a *Adapter) rewriteDASH(body []byte, base *url.URL) ([]byte, error) {
+func (a *Adapter) rewriteDASH(body []byte, base *url.URL, subject GrantSubject) ([]byte, error) {
 	d := xml.NewDecoder(bytes.NewReader(body))
 	var out bytes.Buffer
 	e := xml.NewEncoder(&out)
@@ -353,7 +360,7 @@ func (a *Adapter) rewriteDASH(body []byte, base *url.URL) ([]byte, error) {
 					}
 				}
 			done:
-				u, err := a.rewriteMedia(strings.TrimSpace(buf.String()), base)
+				u, err := a.rewriteMedia(strings.TrimSpace(buf.String()), base, subject)
 				if err != nil {
 					return nil, err
 				}
@@ -410,10 +417,16 @@ func (a *Adapter) serveMedia(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	u, e := a.openMedia(q.Get("df"))
+	u, subject, e := a.openMedia(q.Get("df"))
 	if e != nil {
 		fail(w, 401, "invalid or expired media grant")
 		return
+	}
+	if a.auth != nil {
+		if status := a.authorizeGrant(r, subject); status != 0 {
+			authFailure(w, status)
+			return
+		}
 	}
 	ranges := r.Header.Values("Range")
 	if len(ranges) > 1 || (len(ranges) == 1 && !rangePattern.MatchString(ranges[0])) {

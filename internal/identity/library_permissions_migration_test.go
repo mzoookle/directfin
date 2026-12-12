@@ -109,7 +109,7 @@ func TestBoltV6LibraryPermissionsMigration(t *testing.T) {
 		}
 	}
 	if e = db.(*boltStore).db.View(func(tx *bolt.Tx) error {
-		if string(tx.Bucket(metadataBucket).Get([]byte("version"))) != "7" {
+		if string(tx.Bucket(metadataBucket).Get([]byte("version"))) != "8" {
 			return ErrInvalid
 		}
 		return nil

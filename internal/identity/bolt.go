@@ -60,13 +60,16 @@ func OpenBolt(ctx context.Context, filename string) (Store, error) {
 			return err
 		}
 		version := m.Get([]byte("version"))
-		if version != nil && string(version) != "1" && string(version) != "2" && string(version) != "3" && string(version) != "4" && string(version) != "5" && string(version) != "6" && string(version) != "7" {
+		if version != nil && string(version) != "1" && string(version) != "2" && string(version) != "3" && string(version) != "4" && string(version) != "5" && string(version) != "6" && string(version) != "7" && string(version) != "8" {
 			return fmt.Errorf("unsupported identity schema")
 		}
-		if string(version) == "7" && tx.Bucket(libraryPermissionsBucket) == nil {
+		if (string(version) == "7" || string(version) == "8") && tx.Bucket(libraryPermissionsBucket) == nil {
 			return fmt.Errorf("missing library permission bucket")
 		}
-		if err := m.Put([]byte("version"), []byte("7")); err != nil {
+		if string(version) == "8" && tx.Bucket(invidiousBucket) == nil {
+			return fmt.Errorf("missing Invidious credential bucket")
+		}
+		if err := m.Put([]byte("version"), []byte("8")); err != nil {
 			return err
 		}
 		if _, err = tx.CreateBucketIfNotExists(usersBucket); err != nil {
@@ -90,7 +93,10 @@ func OpenBolt(ctx context.Context, filename string) (Store, error) {
 		if _, err = tx.CreateBucketIfNotExists(subsonicKeysBucket); err != nil {
 			return err
 		}
-		_, err = tx.CreateBucketIfNotExists(libraryPermissionsBucket)
+		if _, err = tx.CreateBucketIfNotExists(libraryPermissionsBucket); err != nil {
+			return err
+		}
+		_, err = tx.CreateBucketIfNotExists(invidiousBucket)
 		return err
 	})
 	if err != nil {

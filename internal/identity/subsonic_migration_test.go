@@ -65,7 +65,7 @@ func TestBoltV4SubsonicMigration(t *testing.T) {
 		t.Fatal("migration lost session", e)
 	}
 	if err = db.(*boltStore).db.View(func(tx *bolt.Tx) error {
-		if string(tx.Bucket(metadataBucket).Get([]byte("version"))) != "7" || tx.Bucket(subsonicBucket) == nil {
+		if string(tx.Bucket(metadataBucket).Get([]byte("version"))) != "8" || tx.Bucket(subsonicBucket) == nil {
 			return ErrInvalid
 		}
 		return nil
