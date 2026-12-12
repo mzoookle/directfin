@@ -4,6 +4,7 @@ import (
 	"context"
 	"directfin/internal/api/dlna"
 	"directfin/internal/api/emby"
+	"directfin/internal/api/invidious"
 	"directfin/internal/api/jellyfin"
 	"directfin/internal/api/plex"
 	"directfin/internal/api/subsonic"
@@ -222,6 +223,17 @@ func Run() error {
 	if e != nil {
 		return e
 	}
+	invConfig, invEnabled, err := invidious.Load(os.Getenv)
+	if err != nil {
+		return err
+	}
+	var inv http.Handler
+	if invEnabled {
+		inv, err = invidious.New(invConfig)
+		if err != nil {
+			return err
+		}
+	}
 	store := &library.Store{}
 	var multi *multiuserAdapters
 	if c.Multiuser {
@@ -250,6 +262,9 @@ func Run() error {
 		handler           http.Handler
 	}
 	endpoints := []endpoint{{"shared", c.Listen, monitor}}
+	if inv != nil {
+		endpoints = append(endpoints, endpoint{"invidious", invConfig.Listen, inv})
+	}
 	if c.Emby && c.EmbyListen != "off" {
 		endpoints = append(endpoints, endpoint{"emby", c.EmbyListen, protocolListener(monitor, "emby")})
 	}
