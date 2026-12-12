@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"directfin/internal/api/invidious"
 	"directfin/internal/identity"
+	"directfin/internal/musiccatalog"
 	"errors"
 )
 
@@ -42,4 +43,5 @@ func (a invidiousAuthorizer) Validate(ctx context.Context, subject invidious.Gra
 type invidiousWebConfig struct {
 	credentials *identity.InvidiousCredentials
 	origin      string
+	catalog     *musiccatalog.Provider
 }

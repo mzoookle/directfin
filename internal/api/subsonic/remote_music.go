@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"directfin/internal/musiccatalog"
 	"encoding/json"
 	"errors"
 	"io"
@@ -37,6 +38,15 @@ type RemoteMusic struct {
 	slots           chan struct{}
 	streamSlots     chan struct{}
 	catalog         *musicCatalog
+	shared          *musiccatalog.Provider
+}
+
+// WithCatalogProvider is startup-only. It preserves nil/disabled providers.
+func (p *RemoteMusic) WithCatalogProvider(shared *musiccatalog.Provider) *RemoteMusic {
+	if p != nil && p.catalog != nil {
+		p.shared = shared
+	}
+	return p
 }
 
 func NewRemoteMusic(origin, mode string, catalogOrigin ...string) *RemoteMusic {
@@ -204,6 +214,15 @@ func (p *RemoteMusic) request(ctx context.Context, client *http.Client, method s
 	return resp, nil
 }
 func (p *RemoteMusic) json(ctx context.Context, u *url.URL, out any) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if data, ok := p.shared.Detail(u, remoteJSONLimit); ok {
+		if json.Unmarshal(data, out) != nil {
+			return errors.New("invalid upstream metadata")
+		}
+		return nil
+	}
 	resp, err := p.request(ctx, p.metadata, http.MethodGet, u, "application/json", "")
 	if err != nil {
 		return err
@@ -213,8 +232,8 @@ func (p *RemoteMusic) json(ctx context.Context, u *url.URL, out any) error {
 		slog.Warn("remote music upstream rejected", "operation", remoteOperation(u.Path), "reason", "http_status", "status", resp.StatusCode)
 		return errors.New("upstream metadata unavailable")
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, remoteJSONLimit+1))
-	if err != nil || len(data) > remoteJSONLimit {
+	data, err := musiccatalog.ReadBody(resp, remoteJSONLimit, false)
+	if err != nil {
 		slog.Warn("remote music upstream rejected", "operation", remoteOperation(u.Path), "reason", "metadata_read_or_size")
 		return errors.New("invalid upstream metadata size")
 	}
@@ -222,6 +241,7 @@ func (p *RemoteMusic) json(ctx context.Context, u *url.URL, out any) error {
 		slog.Warn("remote music upstream rejected", "operation", remoteOperation(u.Path), "reason", "invalid_json")
 		return errors.New("invalid upstream metadata")
 	}
+	p.shared.RememberDetail(u, resp, data)
 	return nil
 }
 

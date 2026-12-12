@@ -45,6 +45,12 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual([s["trackNumber"] for s in result["songs"]], [1, 3])
         self.assertEqual(result["songs"][0]["albumId"], album_id)
         self.assertEqual(result["songs"][0]["artistId"], artist_id)
+        self.assertNotIn("playlistId", result["album"])
+        music.get_album.return_value["audioPlaylistId"] = "OLAK5uy_release123"
+        self.assertEqual(app.album_page(music, album_id)["album"]["playlistId"], "OLAK5uy_release123")
+        for invalid in ("MPREb_wrong", "PLwrong", "OLAK5uy_/wrong", None):
+            music.get_album.return_value["audioPlaylistId"] = invalid
+            self.assertNotIn("playlistId", app.album_page(music, album_id)["album"])
         self.assertEqual(app.normalize_artists([{"browseId": artist_id, "artist": "Artist"}, {"browseId": "../bad", "artist": "Bad"}], 30), [{"id": artist_id, "name": "Artist"}])
 
     def test_artwork(self):

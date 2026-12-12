@@ -2,10 +2,9 @@ package invidious
 
 import (
 	"context"
+	"directfin/internal/musiccatalog"
 	"encoding/json"
 	"errors"
-	"io"
-	"mime"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -24,9 +23,11 @@ var catalogVideoID = regexp.MustCompile(`^[A-Za-z0-9_-]{11}$`)
 var catalogArtistID = regexp.MustCompile(`^UC[A-Za-z0-9_-]{22}$`)
 
 type musicCatalog struct {
-	origin *url.URL
-	client *http.Client
-	slots  chan struct{}
+	origin  *url.URL
+	client  *http.Client
+	slots   chan struct{}
+	details detailCache
+	shared  *musiccatalog.Provider
 }
 
 func newMusicCatalog(raw string) (*musicCatalog, error) {
@@ -75,7 +76,7 @@ func musicSearchRequest(r *http.Request) bool {
 		return false
 	}
 	switch q.Get("type") {
-	case "", "all", "video":
+	case "", "all", "video", "channel", "playlist":
 		return true
 	}
 	return false
@@ -88,6 +89,7 @@ type catalogSong struct {
 	Album    string `json:"album"`
 	Duration int    `json:"durationSeconds"`
 	ArtistID string `json:"artistId"`
+	Artwork  string `json:"artworkUrl"`
 }
 
 func validCatalogText(s string) bool {
@@ -114,7 +116,7 @@ func (s catalogSong) row() map[string]any {
 	return row
 }
 
-func (c *musicCatalog) songs(ctx context.Context, query string) []catalogSong {
+func (c *musicCatalog) fetch(ctx context.Context, path string, query url.Values) []byte {
 	select {
 	case c.slots <- struct{}{}:
 		defer func() { <-c.slots }()
@@ -123,9 +125,16 @@ func (c *musicCatalog) songs(ctx context.Context, query string) []catalogSong {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
-	u := *c.origin
-	u.Path = "/v1/search"
-	u.RawQuery = url.Values{"q": {strings.TrimSpace(query)}, "limit": {"20"}}.Encode()
+	u, err := musiccatalog.Endpoint(c.origin, path, query)
+	if err != nil {
+		return nil
+	}
+	if ctx.Err() != nil {
+		return nil
+	}
+	if body, ok := c.shared.Detail(u, catalogBodyLimit); ok {
+		return body
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
 		return nil
@@ -136,14 +145,16 @@ func (c *musicCatalog) songs(ctx context.Context, query string) []catalogSong {
 		return nil
 	}
 	defer res.Body.Close()
-	typ, _, err := mime.ParseMediaType(res.Header.Get("Content-Type"))
-	if err != nil || res.StatusCode != 200 || typ != "application/json" {
+	body, err := musiccatalog.ReadBody(res, catalogBodyLimit, true)
+	if err != nil {
 		return nil
 	}
-	body, err := io.ReadAll(io.LimitReader(res.Body, catalogBodyLimit+1))
-	if err != nil || len(body) > catalogBodyLimit {
-		return nil
-	}
+	c.shared.RememberDetail(u, res, body)
+	return body
+}
+
+func (c *musicCatalog) songs(ctx context.Context, query string) []catalogSong {
+	body := c.fetch(ctx, "/v1/search", url.Values{"q": {strings.TrimSpace(query)}, "limit": {"20"}})
 	var payload struct {
 		Songs []json.RawMessage `json:"songs"`
 	}
@@ -193,7 +204,7 @@ func (c *musicCatalog) mergeSearch(ctx context.Context, query string, rows []any
 			remaining--
 		}
 		seen[song.ID] = true
-		m := song.row()
+		m := c.songRow(song)
 		if orig := canonical[song.ID]; orig != nil {
 			// Do not change visibility, age restrictions, uploader identity or other
 			// canonical properties. Attach catalog labels and preserve actual fields.

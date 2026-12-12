@@ -14,6 +14,7 @@ import (
 	"directfin/internal/identity"
 	"directfin/internal/library"
 	"directfin/internal/metrics"
+	"directfin/internal/musiccatalog"
 	"directfin/internal/scanner"
 	"errors"
 	"fmt"
@@ -59,7 +60,7 @@ func newMonitor(c config.Config, store *library.Store) *metrics.Monitor {
 	return newMonitorWithAdapters(c, store, nil)
 }
 
-func newMonitorWithAdapters(c config.Config, store *library.Store, multi *multiuserAdapters) *metrics.Monitor {
+func newMonitorWithAdapters(c config.Config, store *library.Store, multi *multiuserAdapters, catalog ...*musiccatalog.Provider) *metrics.Monitor {
 	monitor := &metrics.Monitor{Store: store, Handler: http.NotFoundHandler(), MetricsToken: c.MetricsToken, MusicRequired: c.Subsonic, VideoRequired: c.Jellyfin || c.Emby || c.Plex || c.DLNA || c.Web}
 	creds := auth.Credentials{}
 	if !c.Multiuser {
@@ -70,6 +71,9 @@ func newMonitorWithAdapters(c config.Config, store *library.Store, multi *multiu
 	var remote *subsonic.RemoteMusic
 	if !c.Multiuser && c.Subsonic {
 		remote = subsonic.NewRemoteMusic(c.InvidiousOrigin, c.RemoteMusicMode, c.YTMusicOrigin)
+		if len(catalog) > 0 {
+			remote = remote.WithCatalogProvider(catalog[0])
+		}
 		music = &subsonic.Adapter{Store: store, Credentials: creds, Limiter: limiter, Origin: c.WebOrigin, Remote: remote, ScanStatus: func() (bool, int64) { return monitor.MusicScanning.Load(), monitor.MusicLastScan.Load() }}
 	}
 	if !c.Multiuser && c.Web {
@@ -227,6 +231,11 @@ func Run() error {
 	if err != nil {
 		return err
 	}
+	var catalog *musiccatalog.Provider
+	if invEnabled && invConfig.CatalogURL != "" && c.Subsonic && c.InvidiousOrigin != "" && c.YTMusicOrigin != "" {
+		catalog = musiccatalog.NewProvider()
+		invConfig.CatalogProvider = catalog
+	}
 	var inv http.Handler
 	if invEnabled && invConfig.AuthMode == "multiuser" && (!c.Multiuser || !c.Web || invConfig.PublicURL == "") {
 		return errors.New("Invidious multiuser mode requires Directfin multiuser, Web and a public Invidious origin")
@@ -240,7 +249,7 @@ func Run() error {
 		}
 		defer db.Close()
 		service := identity.NewService(db)
-		var invWeb invidiousWebConfig
+		invWeb := invidiousWebConfig{catalog: catalog}
 		if invEnabled && invConfig.AuthMode == "multiuser" {
 			credentials, err := identity.NewInvidiousCredentials(service)
 			if err != nil {
@@ -250,7 +259,7 @@ func Run() error {
 			if err != nil {
 				return err
 			}
-			invWeb = invidiousWebConfig{credentials: credentials, origin: invConfig.PublicURL}
+			invWeb = invidiousWebConfig{credentials: credentials, origin: invConfig.PublicURL, catalog: catalog}
 		}
 		multi, err = buildMultiuserAdapters(c, store, service, invWeb)
 		if err != nil {
@@ -264,7 +273,7 @@ func Run() error {
 			return err
 		}
 	}
-	monitor := newMonitorWithAdapters(c, store, multi)
+	monitor := newMonitorWithAdapters(c, store, multi, catalog)
 	slog.Info("API configuration", "jellyfin", c.Jellyfin, "emby", c.Emby, "plex", c.Plex, "dlna", c.DLNA, "web", c.Web, "cast", c.Cast, "subsonic", c.Subsonic)
 	if c.Cast {
 		slog.Info("Cast media origin", "origin", c.CastBase)

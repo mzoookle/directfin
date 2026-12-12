@@ -80,7 +80,7 @@ func TestMusicCatalogSearch(t *testing.T) {
 		t.Fatal("unauthorized upstream access")
 	}
 	ordinary := call("q=music&type=video&page=1", f.key, "", 200).Body.String()
-	for _, q := range []string{"q=music&type=video&page=2", "q=music&type=channel", "q=music&type=playlist", "q=music&sort=views", "q=music&date=today", "q=music&q=other", "q=music&duration=short"} {
+	for _, q := range []string{"q=music&type=video&page=2", "q=music&sort=views", "q=music&date=today", "q=music&q=other", "q=music&duration=short"} {
 		if got := call(q, f.key, "music", 200).Body.String(); got != ordinary {
 			t.Fatalf("filtered request changed: %s", q)
 		}

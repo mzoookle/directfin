@@ -4,6 +4,7 @@ package invidious
 import (
 	"crypto/cipher"
 	"crypto/sha256"
+	"directfin/internal/musiccatalog"
 	"encoding/json"
 	"errors"
 	"io"
@@ -29,6 +30,7 @@ type Config struct {
 	AuthMode          string
 	GrantSecret       string
 	CatalogURL        string
+	CatalogProvider   *musiccatalog.Provider
 }
 
 // Load is opt-in and independent of the OpenSubsonic remote music feature.
@@ -108,6 +110,9 @@ func newAdapter(c Config, auth Authorizer) (*Adapter, error) {
 	if a.catalog, err = newMusicCatalog(c.CatalogURL); err != nil {
 		return nil, err
 	}
+	if a.catalog != nil {
+		a.catalog.shared = c.CatalogProvider
+	}
 	if err := a.initPlayback(c); err != nil {
 		return nil, err
 	}
@@ -158,6 +163,10 @@ func (a *Adapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "invalid YouTube URL")
 		return
 	}
+	if a.catalog != nil && catalogArtPath.MatchString(r.URL.Path) {
+		a.catalog.serveArtwork(w, r)
+		return
+	}
 	isImage := imagePath.MatchString(r.URL.Path)
 	isAsset := assetPath.MatchString(r.URL.Path)
 	if !isImage && !isAsset && !metadataPath.MatchString(r.URL.Path) {
@@ -206,6 +215,19 @@ func (a *Adapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
+		if a.catalog != nil && res.Header.Get("Retry-After") == "" && (res.StatusCode == 404 || res.StatusCode == 500 || res.StatusCode == 502) {
+			typ, _, _ := mime.ParseMediaType(res.Header.Get("Content-Type"))
+			if typ == "application/json" {
+				res.Body.Close()
+				if recovered := a.catalog.detail(r.Context(), r, nil); recovered != nil {
+					if body, e := json.Marshal(recovered); e == nil && len(body) <= maxBody {
+						w.Header().Set("Content-Type", "application/json")
+						_, _ = w.Write(body)
+						return
+					}
+				}
+			}
+		}
 		// Do not expose upstream redirects, auth pages, or bodies.
 		switch res.StatusCode {
 		case 404:
@@ -249,10 +271,17 @@ func (a *Adapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if a.catalog != nil && musicSearchRequest(r) {
 			// Keep the ordinary first page when the optional catalog is down.
 			if rows, ok := payload.([]any); ok {
-				if merged := a.catalog.mergeSearch(r.Context(), r.URL.Query().Get("q"), rows); merged != nil {
+				if merged := a.catalog.mergeDiscovery(r.Context(), r.URL.Query(), rows); merged != nil {
 					if encoded, e := json.Marshal(merged); e == nil && len(encoded) <= maxBody {
 						payload = merged
 					}
+				}
+			}
+		}
+		if a.catalog != nil && res.Header.Get("Retry-After") == "" {
+			if m, ok := payload.(map[string]any); ok {
+				if enriched := a.catalog.detail(r.Context(), r, m); enriched != nil {
+					payload = enriched
 				}
 			}
 		}

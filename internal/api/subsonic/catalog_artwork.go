@@ -1,13 +1,13 @@
 package subsonic
 
 import (
+	"directfin/internal/musiccatalog"
 	"errors"
 	"io"
 	"mime"
 	"net/http"
 	"net/url"
 	"strconv"
-	"strings"
 	"time"
 )
 
@@ -29,19 +29,7 @@ type catalogImage struct {
 // An external catalog is not authorized to turn Directfin into a generic proxy.
 // Require an exact known image CDN hostname, HTTPS, default port and no redirects.
 func catalogArtworkURL(raw string) *url.URL {
-	if len(raw) == 0 || len(raw) > 2048 || strings.ContainsAny(raw, "\\\r\n\t ") {
-		return nil
-	}
-	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "https" || u.User != nil || u.Opaque != "" || u.Fragment != "" || u.Path == "" || (u.Port() != "" && u.Port() != "443") {
-		return nil
-	}
-	switch strings.ToLower(u.Hostname()) {
-	case "lh3.googleusercontent.com", "lh4.googleusercontent.com", "lh5.googleusercontent.com", "lh6.googleusercontent.com", "yt3.ggpht.com", "yt3.googleusercontent.com":
-	default:
-		return nil
-	}
-	return u
+	return musiccatalog.ArtworkURL(raw)
 }
 func (a CatalogArtist) HasArtwork() bool { return catalogArtworkURL(a.Artwork) != nil }
 func (a CatalogAlbum) HasArtwork() bool  { return catalogArtworkURL(a.Artwork) != nil }
@@ -158,7 +146,14 @@ func (p *RemoteMusic) serveCatalogArtwork(w http.ResponseWriter, r *http.Request
 	if u == nil {
 		return errors.New("catalog artwork unavailable")
 	}
-	img, ok := c.image(raw)
+	var img catalogImage
+	var ok bool
+	if p.shared == nil {
+		img, ok = c.image(raw)
+	} else {
+		data, typ, hit := p.shared.Artwork(raw, remoteArtLimit)
+		img, ok = catalogImage{data: data, mime: typ}, hit
+	}
 	if !ok {
 		if !p.acquire(r.Context()) {
 			return errors.New("remote provider busy")
@@ -182,7 +177,11 @@ func (p *RemoteMusic) serveCatalogArtwork(w http.ResponseWriter, r *http.Request
 			return errors.New("invalid artwork type")
 		}
 		img = catalogImage{data, mt, time.Now().Add(catalogImageTTL)}
-		c.rememberImage(raw, img)
+		if p.shared == nil {
+			c.rememberImage(raw, img)
+		} else if resp.Header.Get("Retry-After") == "" {
+			p.shared.RememberArtwork(raw, mt, data)
+		}
 	}
 	w.Header().Set("Content-Type", img.mime)
 	w.Header().Set("Content-Length", strconv.Itoa(len(img.data)))
