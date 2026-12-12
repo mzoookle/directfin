@@ -316,9 +316,12 @@ func TestBoltV1Migration(t *testing.T) {
 		t.Fatalf("migration lost account: %v", e)
 	}
 	e = db.(*boltStore).db.View(func(tx *bolt.Tx) error {
-		if string(tx.Bucket(metadataBucket).Get([]byte("version"))) != "8" ||
+		if string(tx.Bucket(metadataBucket).Get([]byte("version"))) != "11" ||
 			tx.Bucket(sessionsBucket) == nil ||
-			tx.Bucket(invidiousBucket) == nil {
+			tx.Bucket(invidiousBucket) == nil ||
+			tx.Bucket(invidiousHistoryBucket) == nil ||
+			tx.Bucket(invidiousSubscriptionsBucket) == nil ||
+			tx.Bucket(invidiousPlaylistsBucket) == nil {
 			return errors.New("schema not upgraded")
 		}
 		return nil

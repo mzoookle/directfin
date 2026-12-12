@@ -43,6 +43,11 @@ func (a invidiousAuthorizer) LocalMusicAllowed(ctx context.Context, subject invi
 	return invidiousAuthStatus(err)
 }
 
+func (a invidiousAuthorizer) History(ctx context.Context, subject invidious.GrantSubject, op, videoID string, localEnabled bool) ([]string, int) {
+	ids, err := a.credentials.History(ctx, subject.UserID, subject.Revision, subject.Digest, op, videoID, localEnabled)
+	return ids, invidiousAuthStatus(err)
+}
+
 // Optional startup-only configuration for the Web account page.
 type invidiousWebConfig struct {
 	credentials *identity.InvidiousCredentials

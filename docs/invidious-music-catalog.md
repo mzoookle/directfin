@@ -313,3 +313,40 @@ may incur bounded additional latency; no new persistent cache is introduced.
 Local-only remains a discovery preference rather than a global network block:
 opening an explicitly remote track still uses ordinary remote metadata.
 The explicit `/api/v1/mixes/RD...` endpoint remains unchanged in this increment.
+
+## Phase 5a.1: optional per-account watch history
+
+`DIRECTFIN_INVIDIOUS_HISTORY=true` enables native Videre cookie sign-in and
+private history on a multiuser listener with a configured public HTTPS origin.
+For isolated development only, `DIRECTFIN_INVIDIOUS_HISTORY_ALLOW_INSECURE_HTTP=true`
+permits a configured HTTP origin. The SID cookie omits Secure only for HTTP;
+HTTPS always retains Secure. Credentials and history travel in plaintext over
+HTTP, so use a disposable account on loopback or a trusted isolated test network.
+Remove the override and sign in again after switching to HTTPS (the SID is
+origin-bound); rotate the test API key if it was exposed.
+Keep the existing `X-Directfin-API-Key` custom header; in Videre's cookie login
+use username `directfin` and the same dedicated `dfiv.` API key as password.
+Do not enter the Web/Keycloak password. Browser token/gateway login is not
+implemented. The 30-day encrypted SID is bound to the account, credential
+revision, key digest and public origin; the API key is still required. Key
+rotation/revocation, account disablement or revision changes invalidate the SID.
+
+The listener implements GET/DELETE `/api/v1/auth/history`, POST/DELETE
+`/api/v1/auth/history/:id`, and GET `/api/v1/auth/subscriptions` (an empty list
+solely for Videre session validation; subscription persistence is not implemented
+in this increment). Other account operations return 501 and are never forwarded.
+History pages are one-based, up to 200 identifiers per request. Each account
+retains the newest 1,800 distinct identifiers; re-adding an identifier moves it
+to the front. Clear/delete are idempotent. Local identifiers are hidden without
+local music access and cannot be added without permission. Clear removes all
+history for the current account, including hidden entries. No paths, media
+metadata, playback URLs, credentials, timestamps or progress offsets are stored.
+History is shared by named instances with the same Directfin account and remains
+intact when the API key is rotated. The client may upload queued local history
+when signing in. Use a disposable account when testing clear and synchronization.
+
+Identity schema v9 adds one history bucket/table. Existing v8 credentials and
+accounts remain unchanged. Back up the identity database before upgrading;
+older binaries reject the new schema. The migration runs even with the history
+feature disabled, as part of the normal identity database startup. No new
+processes, dependencies, sidecar changes or database connections are required.

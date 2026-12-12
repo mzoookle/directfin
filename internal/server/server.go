@@ -267,6 +267,12 @@ func Run() error {
 					return err
 				}
 			}
+			if invConfig.HistoryEnabled {
+				allowHTTP := os.Getenv("DIRECTFIN_INVIDIOUS_HISTORY_ALLOW_INSECURE_HTTP") == "true"
+				if err := adapter.EnableHistory(invidiousAuthorizer{credentials: credentials}, allowHTTP); err != nil {
+					return err
+				}
+			}
 			inv = adapter
 			invWeb = invidiousWebConfig{credentials: credentials, origin: invConfig.PublicURL, catalog: catalog}
 		}

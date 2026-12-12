@@ -32,6 +32,7 @@ type Config struct {
 	CatalogURL        string
 	CatalogProvider   *musiccatalog.Provider
 	LocalMusicEnabled bool
+	HistoryEnabled    bool
 }
 
 // Load is opt-in and independent of the OpenSubsonic remote music feature.
@@ -58,6 +59,12 @@ func Load(getenv func(string) string) (Config, bool, error) {
 			return Config{}, false, errors.New("local Invidious music requires multiuser mode")
 		}
 	}
+	if raw := getenv("DIRECTFIN_INVIDIOUS_HISTORY"); raw != "" {
+		c.HistoryEnabled, err = strconv.ParseBool(raw)
+		if err != nil || (c.HistoryEnabled && c.AuthMode != "multiuser") {
+			return Config{}, false, errors.New("DIRECTFIN_INVIDIOUS_HISTORY requires multiuser mode and a boolean value")
+		}
+	}
 	c.GrantSecret = getenv("DIRECTFIN_INVIDIOUS_GRANT_SECRET")
 	c.CatalogURL = getenv("DIRECTFIN_YTMUSIC_API_URL")
 	c.PublicURL = getenv("DIRECTFIN_INVIDIOUS_PUBLIC_URL")
@@ -74,6 +81,8 @@ func Load(getenv func(string) string) (Config, bool, error) {
 type Adapter struct {
 	catalog       *musicCatalog
 	local         *localMusic
+	history       HistoryBackend
+	feed          *subscriptionFeed
 	auth          Authorizer
 	authSlots     chan struct{}
 	origin        *url.URL
@@ -156,6 +165,10 @@ func (a *Adapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		authFailure(w, status)
 		return
 	}
+	if a.history != nil && (r.URL.Path == "/login" || strings.HasPrefix(r.URL.Path, "/api/v1/auth/")) {
+		a.serveHistory(w, r, subject)
+		return
+	}
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", "GET")
 		fail(w, 405, "method not allowed")
@@ -163,6 +176,11 @@ func (a *Adapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.RawPath != "" || strings.Contains(r.URL.EscapedPath(), "%") || len(r.URL.RawQuery) > 4096 {
 		fail(w, 400, "invalid request")
+		return
+	}
+	// Private Directfin playlist IDs are never sent to the upstream.
+	if strings.Contains(r.URL.Path, "/IVPLdf") {
+		fail(w, 404, "playlist unavailable")
 		return
 	}
 	if a.serveLocalRoute(w, r, subject) {
