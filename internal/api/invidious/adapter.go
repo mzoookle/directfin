@@ -31,6 +31,7 @@ type Config struct {
 	GrantSecret       string
 	CatalogURL        string
 	CatalogProvider   *musiccatalog.Provider
+	LocalMusicEnabled bool
 }
 
 // Load is opt-in and independent of the OpenSubsonic remote music feature.
@@ -48,6 +49,15 @@ func Load(getenv func(string) string) (Config, bool, error) {
 	}
 	c := Config{Listen: getenv("DIRECTFIN_INVIDIOUS_LISTEN"), Upstream: getenv("DIRECTFIN_INVIDIOUS_URL"), Key: getenv("DIRECTFIN_INVIDIOUS_TEST_KEY")}
 	c.AuthMode = getenv("DIRECTFIN_INVIDIOUS_AUTH_MODE")
+	if raw := getenv("DIRECTFIN_INVIDIOUS_LOCAL_MUSIC"); raw != "" {
+		c.LocalMusicEnabled, err = strconv.ParseBool(raw)
+		if err != nil {
+			return Config{}, false, errors.New("DIRECTFIN_INVIDIOUS_LOCAL_MUSIC must be true or false")
+		}
+		if c.LocalMusicEnabled && c.AuthMode != "multiuser" {
+			return Config{}, false, errors.New("local Invidious music requires multiuser mode")
+		}
+	}
 	c.GrantSecret = getenv("DIRECTFIN_INVIDIOUS_GRANT_SECRET")
 	c.CatalogURL = getenv("DIRECTFIN_YTMUSIC_API_URL")
 	c.PublicURL = getenv("DIRECTFIN_INVIDIOUS_PUBLIC_URL")
@@ -63,6 +73,7 @@ func Load(getenv func(string) string) (Config, bool, error) {
 
 type Adapter struct {
 	catalog       *musicCatalog
+	local         *localMusic
 	auth          Authorizer
 	authSlots     chan struct{}
 	origin        *url.URL
@@ -132,6 +143,10 @@ func (a *Adapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if r.URL.Path == "/videoplayback" && r.URL.Query().Has("dfl") {
+		a.serveLocalMedia(w, r)
+		return
+	}
 	if a.public != nil && r.URL.Path == "/videoplayback" && r.URL.Query().Has("df") {
 		a.serveMedia(w, r)
 		return
@@ -148,6 +163,13 @@ func (a *Adapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.RawPath != "" || strings.Contains(r.URL.EscapedPath(), "%") || len(r.URL.RawQuery) > 4096 {
 		fail(w, 400, "invalid request")
+		return
+	}
+	if a.serveLocalRoute(w, r, subject) {
+		return
+	}
+	localRows, handled := a.prepareLocalSearch(w, r, subject)
+	if handled {
 		return
 	}
 	if a.public != nil && (videoPath.MatchString(r.URL.Path) || dashPath.MatchString(r.URL.Path)) {
@@ -198,11 +220,30 @@ func (a *Adapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := a.client.Do(req)
 	if err != nil {
+		if len(localRows) > 0 && r.Context().Err() == nil {
+			if status := a.localAllowed(r, subject); status != 0 {
+				authFailure(w, status)
+				return
+			}
+			writeLocalSearch(w, localRows)
+			return
+		}
 		fail(w, 502, "upstream unavailable")
 		return
 	}
 	defer res.Body.Close()
 	if res.StatusCode != 200 {
+		if len(localRows) > 0 && res.Header.Get("Retry-After") == "" && (res.StatusCode == 500 || res.StatusCode == 502 || res.StatusCode == 503 || res.StatusCode == 504) {
+			typ, _, _ := mime.ParseMediaType(res.Header.Get("Content-Type"))
+			if typ == "application/json" {
+				if status := a.localAllowed(r, subject); status != 0 {
+					authFailure(w, status)
+					return
+				}
+				writeLocalSearch(w, localRows)
+				return
+			}
+		}
 		// Recover only extraction failures for a specifically selected track.
 		// Close the failed response before reusing the existing metadata slot.
 		if (res.StatusCode == 500 || res.StatusCode == 502) && res.Header.Get("Retry-After") == "" {
@@ -278,10 +319,37 @@ func (a *Adapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
+		// The reserved local namespaces are authoritative only in the local
+		// index; do not accept upstream rows that impersonate them.
+		if r.URL.Path == "/api/v1/search" {
+			if rows, ok := payload.([]any); ok {
+				payload = filterReservedSearchRows(rows)
+			}
+		}
+		if len(localRows) > 0 {
+			// Recheck local permission after potentially slow upstream discovery.
+			if status := a.localAllowed(r, subject); status != 0 {
+				authFailure(w, status)
+				return
+			}
+			if rows, ok := payload.([]any); ok {
+				payload = mergeLocalSearch(localRows, rows)
+			}
+		}
 		if a.catalog != nil && res.Header.Get("Retry-After") == "" {
 			if m, ok := payload.(map[string]any); ok {
 				if enriched := a.catalog.detail(r.Context(), r, m); enriched != nil {
 					payload = enriched
+				}
+			}
+		}
+		// Only canonical, successful album responses can be reconciled.
+		// The catalog fallback deliberately remains remote-only.
+		if res.Header.Get("Retry-After") == "" {
+			if m, ok := payload.(map[string]any); ok {
+				if status := a.reconcileAlbum(r, subject, m); status != 0 {
+					authFailure(w, status)
+					return
 				}
 			}
 		}

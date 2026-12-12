@@ -255,10 +255,19 @@ func Run() error {
 			if err != nil {
 				return errors.New("could not initialize Invidious credentials")
 			}
-			inv, err = invidious.NewMultiuser(invConfig, invidiousAuthorizer{credentials: credentials})
+			adapter, err := invidious.NewMultiuser(invConfig, invidiousAuthorizer{credentials: credentials})
 			if err != nil {
 				return err
 			}
+			if invConfig.LocalMusicEnabled {
+				if !c.Subsonic {
+					return errors.New("local Invidious music requires DIRECTFIN_API_SUBSONIC for music indexing")
+				}
+				if err := adapter.EnableLocalMusic(store); err != nil {
+					return err
+				}
+			}
+			inv = adapter
 			invWeb = invidiousWebConfig{credentials: credentials, origin: invConfig.PublicURL, catalog: catalog}
 		}
 		multi, err = buildMultiuserAdapters(c, store, service, invWeb)

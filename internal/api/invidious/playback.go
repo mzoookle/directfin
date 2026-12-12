@@ -232,6 +232,9 @@ func (a *Adapter) servePlaybackMetadata(w http.ResponseWriter, r *http.Request, 
 		typ = "application/dash+xml"
 	} else {
 		body, e = a.rewriteVideo(body, &target, r.URL.Path, subject)
+		if e == nil && res.Header.Get("Retry-After") == "" {
+			body = a.enrichRemoteRecommendations(r, subject, body)
+		}
 	}
 	if e != nil || len(body) > maxBody {
 		fail(w, 502, "unsupported playback metadata")
@@ -269,6 +272,17 @@ func (a *Adapter) rewriteVideo(body []byte, base *url.URL, path string, subject 
 	// validated direct playback rows and a Directfin DASH route. HLS is out of scope.
 	sanitize(v, a.origin, a.alias)
 	a.cleanAssetPayload(v, base)
+	// A remote recommendation cannot assign a synthetic local identity.
+	if rows, ok := v["recommendedVideos"].([]any); ok {
+		clean := make([]any, 0, len(rows))
+		for _, row := range rows {
+			if m, ok := row.(map[string]any); ok && localTrackPattern.MatchString(stringField(m, "videoId")) {
+				continue
+			}
+			clean = append(clean, row)
+		}
+		v["recommendedVideos"] = clean
+	}
 	for k, x := range formats {
 		v[k] = x
 	}

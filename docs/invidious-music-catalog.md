@@ -84,3 +84,232 @@ are not coalesced; existing HTTP clients and admission limits remain intact.
 
 No new configuration, persistence, sidecar rebuild or database migration is
 needed. If only one catalog integration is enabled, its behavior is unchanged.
+
+### Local music direct lookup preview (Phase 4a.1)
+
+`DIRECTFIN_INVIDIOUS_LOCAL_MUSIC=true` explicitly enables local track metadata
+and direct audio streaming on the existing multiuser Invidious listener. The
+existing Subsonic API must be enabled for the music index. Invidious credentials
+must still satisfy remote video and remote music policy; local lookup and each
+new media request also require the current Local music permission. Preview keys
+cannot use this feature. No schema migration or media transcoding is introduced.
+
+A stable 11-character alias is `df` + base64url(first 6 bytes of SHA-256 of
+`directfin-local-track-v1\0` followed by the existing library track ID) + `B`.
+It is independent of account or restart, but changes if the underlying library
+ID changes. The reserved namespace is disjoint from canonical base64url YouTube
+IDs (the final character B is noncanonical). The snapshot lookup rejects any
+alias collision rather than selecting an arbitrary track. The compact alias is
+not a credential; the encrypted stream grant binds the full original track ID,
+file size, modification time, account, credential digest and expiry. Unknown or
+colliding aliases cannot fall through to remote video lookup while enabled.
+
+`GET /api/v1/videos/{alias}` returns source-bound (`isListed:false`) audio-only
+metadata and an encrypted two-hour `/videoplayback?dfl=...` grant. GET/HEAD and
+single byte ranges are supported. File opens use the existing no-symlink opener
+and check the indexed size and modification time. Existing media concurrency
+limits also apply. Do not log playback grant query strings.
+
+Only MP3, FLAC, M4A, Ogg/Opus and WAV with indexed positive duration and size
+are advertised in this increment. The file is served unchanged; client decoder
+support and Videre's audio-format selection still need real device validation.
+No DASH manifest, local artwork, artist/album navigation, or combined search is
+implemented yet. Test by fetching an alias calculated from a known Subsonic
+track ID, then GET/HEAD/range the advertised audio URL. Local files are not sent
+upstream for playback. Local IDs are not published in normal search yet.
+
+### Local artist and album detail preview (Phase 4a.2)
+
+The same opt-in exposes synthetic local artist and album IDs, with independent
+collision-checked lookup maps rebuilt on immutable music snapshot changes.
+`LocalArtistID` hashes `directfin-local-artist-v1\0` + library artist ID, then
+uses `UCdf` + the first 19 base64url characters + `B`. `LocalAlbumID` uses
+`OLAK5uy_DFLOCAL_` + base64url(first 16 SHA-256 bytes of
+`directfin-local-album-v1\0` + library album ID). These are local-only aliases,
+not genuine YouTube links. Direct artist, artist releases/videos and album
+routes resolve from the authorized local index. Album tracks are ordered by
+disc, track number and ID; only supported tracks with positive size/duration
+are included, with 100 rows per page. Artist continuation is a page offset;
+ordering is library order (not YouTube popularity). No search injection yet.
+
+Local track metadata advertises album and artist links when valid. Compilation
+performers are not falsely linked to the album artist. Artwork references under
+`/ggpht/dflocal_` resolve indexed cover files or embedded pictures using the
+existing no-symlink opener and picture validation. Image payloads are limited
+to 4 MiB. Responses stay private/no-store, require the Local music permission,
+and do not enter the shared public catalog cache. No arbitrary file path or URL
+is accepted. Local listings remain `isListed:false`; stock Videre filters
+private release rows from some discovery views. Client rendering and eventual
+private local album search compatibility still need testing. No new settings.
+
+### Local and combined song search (Phase 4b.1)
+
+Keep `DIRECTFIN_INVIDIOUS_LOCAL_MUSIC=true` and use the existing personal
+Invidious key. On the saved music connection set `X-Directfin-Catalog: music`
+and optionally `X-Directfin-Music-Source: combined`, `local` or `remote`.
+Omitting the source header keeps the previously validated remote behavior.
+An explicit source header on a search request requires the music catalog
+header; invalid or repeated source headers return 400. These headers are
+presentation preferences, not credentials.
+
+- `combined`: prepend up to 20 authorized local playable tracks to the first
+  unfiltered song/all search page, then existing remote results (50 total
+  maximum). Prefer local over remote only when normalized title, artist and
+  nonempty album match and duration differs by at most three seconds. Preserve
+  distinct versions and all local copies. This is metadata matching, not audio
+  fingerprinting. Only compare the displayed local page. Later pages remain
+  upstream-owned; the combined first page may omit the remote tail.
+- `local`: search only local songs, with 20 results per page, up to page 1000.
+  Local matching uses case-insensitive terms across title, artist, album and
+  album artist; exact title/artist matches rank first. No upstream calls for
+  search or search suggestions (suggestions currently empty). Unsupported
+  filters are rejected, artist/album search categories currently return an
+  empty array. This is a search-only preference, not a network isolation
+  policy for other endpoints or a way to obtain a local-only account.
+- `remote`: retain existing remote catalog search and fallback behavior.
+
+Combined search preserves existing remote-only behavior when Local music
+permission is denied or the local index is unavailable. Local-only requests
+fail closed. Local listings remain `isListed:false`, with no filesystem paths
+or playback grants in search results. Combined search can return available
+local results if Invidious has a transport failure or a JSON 5xx extraction
+failure without Retry-After; it does not mask upstream auth or rate limits.
+Local permissions are rechecked before returning combined results. No private
+local rows enter shared caches or upstream requests. Both modes retain the
+existing mixed-media Invidious credential requirements. Existing normal video
+search is unchanged if the new header is omitted.
+
+Artist/album discovery is extended below; full hybrid pagination and
+local-only account policy remain separate follow-ups. Keep the music
+connection selected for playback of source-bound local tracks; do not use
+external instance backups for private media. No new environment variables.
+
+### Typed local and combined artist/album search (Phase 4b.2)
+
+The same music catalog and source headers now apply to `type=channel`
+(artists) and `type=playlist` (albums; ordinary remote playlists are preserved).
+Local artist names and album title/artist terms are matched case-insensitively;
+exact matches rank first, followed by stable name and ID ordering. Only indexed
+entities with at least one supported playable track are published. Album counts
+exclude duplicate, dangling and unsupported tracks. Local-only requests return
+20 results per page, never contacting Invidious or the catalog sidecar. Combined
+search prepends up to 20 local entities on the first page, with a total cap of
+50; subsequent pages remain upstream-owned. Same-name local and remote entities
+are kept separate: a name alone does not prove artist or release identity.
+`type=all` and song queries retain Phase 4b.1 behavior. No configuration changes.
+
+Local IDs remain reserved; search rows from either upstream that claim these
+IDs are removed before adding local results. Local permissions and no-store
+response policy remain unchanged. Combined search sends the user's query to the
+remote provider as before, but never sends local index rows or credentials.
+
+**Client limitation:** Videre's Invidious music catalog currently excludes
+`isListed:false` albums in search and artist releases. Directfin deliberately
+preserves that flag on private local albums and tracks. Do not mark them public
+or enable public backup instances to work around this. API discovery is now
+available; client rendering of private albums may require a client-side change
+that retains the authenticated originating account and disables public fallback.
+Artist and album reconciliation across local and remote sources is future work.
+
+### Combined local artist releases (Phase 4c.1)
+
+On an authenticated local artist's first `/releases` page, the explicit
+`X-Directfin-Catalog: music` and `X-Directfin-Music-Source: combined` headers
+allow additional remote catalog releases after the existing local albums.
+This is a best-effort suggestion, not a persistent artist identity link. A
+unique exact normalized artist name among the local index and returned
+catalog candidates is required, then the exact catalog artist detail must
+agree. At least two distinct recordings on one owned album must match title,
+artist, album and duration (within three seconds) before any remote releases
+are included. Only albums with the verified catalog artist ID are admitted.
+Same-name editions remain distinct; local IDs and `isListed:false` flags are
+unchanged. Single-track releases cannot independently establish a match.
+
+Combined browsing sends the local artist's name to the configured catalog as
+an artist-search term, but no local track/album details, paths, IDs, or
+credentials. No private matching results are persisted or placed in shared
+caches. Local-only, remote-only, absent or ambiguous source headers keep the
+previous local artist detail behavior; only explicit combined mode enriches.
+The enrichment uses one four-second deadline, the existing catalog admission
+limits, and at most four remote album detail lookups. Matching owned titles
+are prioritized within that budget. The response fits within the existing
+100-release page; continuation pages are local-only. If the catalog is
+unavailable, ambiguous or insufficiently corroborated, return local releases
+only. Local authorization is rechecked before returning enriched releases.
+This does not merge remote artist pages or introduce hybrid radio. No new
+configuration or sidecar rebuild is needed.
+
+### Local-first remote album playback (Phase 4c.2)
+
+An authenticated combined-mode music request for a genuine remote album's
+first, complete playlist page can substitute indexed local audio for matching
+recordings. The canonical upstream response must succeed and agree with an
+unexpired, previously discovered catalog album on title, artist ID/name,
+count, ordered video IDs, and durations. Catalog track numbers must be
+complete and consecutive. No new catalog lookup occurs here; discover the
+remote album via music search or artist releases before opening it. Cache
+misses (including restart/expiry), restricted rows, fallback responses,
+filtered projections, later pages, or incomplete metadata leave remote
+playback unchanged.
+
+A unique matching indexed album must agree on normalized title/artist and
+release year when known on both sides. All its indexed tracks must be
+playable and match the remote track at their numbered position by title,
+artist, album and duration within three seconds. At least two distinct track
+titles must agree. Missing positions, repeated positions, ambiguous owned
+editions and multi-disc owned albums are not reconciled in this increment.
+This is conservative metadata matching, not proof of identical audio.
+
+The playlist ID, order, count and unmatched remote entries stay unchanged.
+Substituted rows use existing private local track IDs and `isListed:false`,
+with playlist occurrence indices retained. Local permissions are checked
+before reading the index and again before returning substitutions. No private
+rows are inserted into the catalog cache or sent upstream. Remote-only
+accounts see the unmodified remote album. Local-only mode and absent/remote
+source headers do not substitute anything; explicitly opening a remote
+playlist remains a remote request (source headers are presentation choices,
+not access controls). No new configuration, dependencies or sidecar rebuild.
+
+## Phase 4c.3: source-aware song radio recommendations
+
+Videre's song radio and related-song discovery read `recommendedVideos` on
+`/api/v1/videos/{id}` and verify each suggested recording with a separate
+metadata lookup. No client modification or new environment variable is
+required. With `X-Directfin-Catalog: music` and
+`X-Directfin-Music-Source: combined`, a local seed receives up to 20 related
+tracks from the local index and, when a unique public recording matches its
+normalized title, credited artist, album and duration (within three seconds),
+the existing catalog `/v1/radio` response. Catalog ordering comes first and
+remaining slots are filled with local recommendations. Matching owned tracks
+are substituted only when the local match is unambiguous; other candidates
+remain remote. Seed duplicates and repeated recordings are excluded. Local
+recommendations prioritize same album and credited artist, then same artist,
+then matching nonempty genre. These are metadata heuristics, not personalized
+recommendations or acoustic matching.
+
+For a successful canonical remote Music video response, combined mode can
+prioritize the catalog's radio candidates, replacing uniquely matched owned
+recordings and preserving eligible remaining canonical recommendations.
+Explicitly restricted, paid, premium, live or upcoming canonical candidates
+are not replaced. Catalog-only suggestions are not asserted to be public or
+playable; the client must resolve them through the existing metadata and
+playback routes. A remote seed must have matching ID and Music genre and not
+be explicitly restricted. Remote rows cannot impersonate local track IDs.
+Remote-only users and ordinary video requests retain their canonical behavior.
+No DASH manifest, signed media URL, or playback stream is modified.
+
+Local-only mode on a local seed makes no upstream requests. Combined local
+seed lookup discloses the credited artist and track title as a search query
+to the configured catalog; no raw local IDs, paths, credentials, or local
+track lists are sent. Album and duration matching are done in memory. A
+missing/ambiguous seed match, busy catalog, or outage falls back to local
+recommendations; remote seeds fall back to canonical recommendations. Local
+permission is rechecked before returning private IDs. No private substitution
+or radio payload enters the shared catalog cache. The optional catalog work
+has a shared four-second deadline for each seed, two concurrent radio jobs,
+and the existing per-request catalog body cap. Recommendations are computed
+on metadata requests (including candidate verification), so repeated calls
+may incur bounded additional latency; no new persistent cache is introduced.
+Local-only remains a discovery preference rather than a global network block:
+opening an explicitly remote track still uses ordinary remote metadata.
+The explicit `/api/v1/mixes/RD...` endpoint remains unchanged in this increment.

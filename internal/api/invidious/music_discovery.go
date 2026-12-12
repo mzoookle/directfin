@@ -26,6 +26,7 @@ type discoveryAlbum struct {
 	Artist     string `json:"artist"`
 	ArtistID   string `json:"artistId"`
 	TrackCount int    `json:"trackCount"`
+	Year       int    `json:"year"`
 	PlaylistID string `json:"playlistId"`
 	Artwork    string `json:"artworkUrl"`
 }

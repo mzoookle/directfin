@@ -23,11 +23,12 @@ var catalogVideoID = regexp.MustCompile(`^[A-Za-z0-9_-]{11}$`)
 var catalogArtistID = regexp.MustCompile(`^UC[A-Za-z0-9_-]{22}$`)
 
 type musicCatalog struct {
-	origin  *url.URL
-	client  *http.Client
-	slots   chan struct{}
-	details detailCache
-	shared  *musiccatalog.Provider
+	origin     *url.URL
+	client     *http.Client
+	slots      chan struct{}
+	radioSlots chan struct{}
+	details    detailCache
+	shared     *musiccatalog.Provider
 }
 
 func newMusicCatalog(raw string) (*musicCatalog, error) {
@@ -42,7 +43,7 @@ func newMusicCatalog(raw string) (*musicCatalog, error) {
 	tr.Proxy = nil
 	tr.MaxConnsPerHost = 4
 	tr.MaxIdleConnsPerHost = 4
-	return &musicCatalog{origin: u, client: &http.Client{Transport: tr, Timeout: 4 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, slots: make(chan struct{}, 4)}, nil
+	return &musicCatalog{origin: u, client: &http.Client{Transport: tr, Timeout: 4 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, slots: make(chan struct{}, 4), radioSlots: make(chan struct{}, 2)}, nil
 }
 
 func musicSearchRequest(r *http.Request) bool {
@@ -88,6 +89,7 @@ type catalogSong struct {
 	Artist   string `json:"artist"`
 	Album    string `json:"album"`
 	Duration int    `json:"durationSeconds"`
+	Number   int    `json:"trackNumber"`
 	ArtistID string `json:"artistId"`
 	Artwork  string `json:"artworkUrl"`
 }

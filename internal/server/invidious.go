@@ -38,6 +38,10 @@ func (a invidiousAuthorizer) Validate(ctx context.Context, subject invidious.Gra
 	_, err := a.credentials.ValidateGrant(ctx, subject.UserID, subject.Revision, subject.Digest)
 	return invidiousAuthStatus(err)
 }
+func (a invidiousAuthorizer) LocalMusicAllowed(ctx context.Context, subject invidious.GrantSubject) int {
+	_, err := a.credentials.ValidateLocalGrant(ctx, subject.UserID, subject.Revision, subject.Digest)
+	return invidiousAuthStatus(err)
+}
 
 // Optional startup-only configuration for the Web account page.
 type invidiousWebConfig struct {

@@ -126,6 +126,9 @@ func updateInvidiousCredential(u User, r invidiousRecord, mask LibraryPermission
 	return r, InvidiousCredentialStatus{allowed, allowed && r.configured(u)}, nil
 }
 func (s *InvidiousCredentials) check(ctx context.Context, id string, revision int64, digest [32]byte) (Principal, error) {
+	return s.checkAccess(ctx, id, revision, digest, false)
+}
+func (s *InvidiousCredentials) checkAccess(ctx context.Context, id string, revision int64, digest [32]byte, local bool) (Principal, error) {
 	if !idPattern.MatchString(id) || digest == ([32]byte{}) {
 		return Principal{}, ErrUnauthorized
 	}
@@ -153,6 +156,9 @@ func (s *InvidiousCredentials) check(ctx context.Context, id string, revision in
 	if !r.permitted(u, mask) {
 		return Principal{}, ErrInvidiousDenied
 	}
+	if local && u.Role != RoleAdmin && !mask.LocalMusic() {
+		return Principal{}, ErrInvidiousDenied
+	}
 	return principal(u), nil
 }
 func (s *InvidiousCredentials) Authenticate(ctx context.Context, key string) (Principal, error) {
@@ -170,4 +176,12 @@ func (s *InvidiousCredentials) ValidateGrant(ctx context.Context, id string, rev
 		return Principal{}, ErrUnauthorized
 	}
 	return s.check(ctx, id, revision, digest)
+}
+
+// ValidateLocalGrant checks the credential and local permission in the same identity read.
+func (s *InvidiousCredentials) ValidateLocalGrant(ctx context.Context, id string, revision int64, digest [32]byte) (Principal, error) {
+	if revision < 1 {
+		return Principal{}, ErrUnauthorized
+	}
+	return s.checkAccess(ctx, id, revision, digest, true)
 }
