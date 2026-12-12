@@ -28,6 +28,7 @@ type Config struct {
 	UpstreamPublicURL string
 	AuthMode          string
 	GrantSecret       string
+	CatalogURL        string
 }
 
 // Load is opt-in and independent of the OpenSubsonic remote music feature.
@@ -46,6 +47,7 @@ func Load(getenv func(string) string) (Config, bool, error) {
 	c := Config{Listen: getenv("DIRECTFIN_INVIDIOUS_LISTEN"), Upstream: getenv("DIRECTFIN_INVIDIOUS_URL"), Key: getenv("DIRECTFIN_INVIDIOUS_TEST_KEY")}
 	c.AuthMode = getenv("DIRECTFIN_INVIDIOUS_AUTH_MODE")
 	c.GrantSecret = getenv("DIRECTFIN_INVIDIOUS_GRANT_SECRET")
+	c.CatalogURL = getenv("DIRECTFIN_YTMUSIC_API_URL")
 	c.PublicURL = getenv("DIRECTFIN_INVIDIOUS_PUBLIC_URL")
 	c.UpstreamPublicURL = getenv("DIRECTFIN_INVIDIOUS_UPSTREAM_PUBLIC_URL")
 	if c.Listen == "" {
@@ -58,6 +60,7 @@ func Load(getenv func(string) string) (Config, bool, error) {
 }
 
 type Adapter struct {
+	catalog       *musicCatalog
 	auth          Authorizer
 	authSlots     chan struct{}
 	origin        *url.URL
@@ -102,6 +105,9 @@ func newAdapter(c Config, auth Authorizer) (*Adapter, error) {
 	transport.MaxIdleConnsPerHost = 8
 	transport.MaxConnsPerHost = 8
 	a := &Adapter{auth: auth, authSlots: make(chan struct{}, 16), origin: u, key: sha256.Sum256([]byte(c.Key)), client: &http.Client{Transport: transport, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, slots: make(chan struct{}, 8)}
+	if a.catalog, err = newMusicCatalog(c.CatalogURL); err != nil {
+		return nil, err
+	}
 	if err := a.initPlayback(c); err != nil {
 		return nil, err
 	}
@@ -240,6 +246,16 @@ func (a *Adapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// Convert same-origin artwork links to relative paths. Do not proxy or expose
 		// playback URLs in this browsing-only preview.
 		payload = sanitize(payload, a.origin, a.alias)
+		if a.catalog != nil && musicSearchRequest(r) {
+			// Keep the ordinary first page when the optional catalog is down.
+			if rows, ok := payload.([]any); ok {
+				if merged := a.catalog.mergeSearch(r.Context(), r.URL.Query().Get("q"), rows); merged != nil {
+					if encoded, e := json.Marshal(merged); e == nil && len(encoded) <= maxBody {
+						payload = merged
+					}
+				}
+			}
+		}
 		if isAsset {
 			a.cleanAssetPayload(payload, &target)
 		}
