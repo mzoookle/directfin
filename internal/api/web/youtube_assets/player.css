@@ -1,0 +1,148 @@
+/* Only the YouTube watch page loads this stylesheet. */
+.youtube-player-frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: 62vh;
+  margin-bottom: 18px;
+  background: #030912;
+  border-radius: 12px;
+  overflow: hidden;
+}
+.player-area .youtube-player-frame video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  border-radius: 0;
+  object-fit: contain;
+}
+.youtube-player-frame:fullscreen {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  aspect-ratio: auto;
+  margin: 0;
+  border-radius: 0;
+  background: #000;
+}
+.youtube-player-tools {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px;
+  box-sizing: border-box;
+  pointer-events: none;
+}
+.youtube-player-tools > * { pointer-events: auto; }
+/* Hide custom controls only in frame fullscreen, never in the inline player. */
+.youtube-player-frame:fullscreen.youtube-tools-idle .youtube-player-tools {
+  visibility: hidden;
+}
+.youtube-player-tools .youtube-tool {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid #526a82;
+  border-radius: 8px;
+  background: rgba(9, 21, 34, .92);
+  color: #e1edf8;
+  cursor: pointer;
+  list-style: none;
+  box-sizing: border-box;
+}
+.youtube-tool::-webkit-details-marker { display: none; }
+.youtube-tool .icon { width: 22px; height: 22px; }
+.youtube-tool:hover, #youtube-settings[open] > summary { border-color: #67dce5; color: #67dce5; }
+.youtube-settings-panel {
+  position: absolute;
+  top: 58px;
+  right: 10px;
+  width: min(280px, calc(100% - 20px));
+  max-height: calc(100% - 68px);
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 14px;
+  border: 1px solid #526a82;
+  border-radius: 10px;
+  background: rgba(12, 26, 43, .98);
+  color: #e1edf8;
+  box-shadow: 0 8px 24px #0008;
+  display: grid;
+  gap: 8px;
+  font-size: 14px;
+}
+#youtube-settings:not([open]) .youtube-settings-panel { display: none; }
+.youtube-settings-panel label { color: #b8cde2; font-size: 13px; }
+.youtube-settings-panel select, .youtube-settings-panel button {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  font: inherit;
+  color: #e1edf8;
+  background: #1a3049;
+  border: 1px solid #526a82;
+  border-radius: 6px;
+  padding: 8px;
+  color-scheme: dark;
+}
+.youtube-settings-panel :disabled { opacity: .55; cursor: not-allowed; }
+.youtube-settings-panel small { color: #b8cde2; line-height: 1.4; }
+.youtube-settings-panel select:focus-visible { outline: 2px solid #67dce5; outline-offset: 2px; }
+/* One seek bar: the canvas is the visible track; the accessible range is the input. */
+.youtube-sponsor-controls {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 10px 14px 8px;
+  box-sizing: border-box;
+  background: linear-gradient(transparent, rgba(0, 0, 0, .86));
+  color: #fff;
+  display: grid;
+  gap: 3px;
+}
+.youtube-player-frame:fullscreen.youtube-tools-idle .youtube-sponsor-controls { visibility: hidden; }
+.youtube-seek-wrap { position: relative; height: 24px; display: flex; align-items: center; }
+.youtube-sponsor-markers { position: absolute; left: 8px; width: calc(100% - 16px); height: 6px; border-radius: 3px; pointer-events: none; }
+.youtube-sponsor-controls input[type="range"] { cursor: pointer; accent-color: #67dce5; }
+#youtube-sponsor-seek { position: relative; width: 100%; height: 24px; margin: 0; padding: 0; appearance: none; -webkit-appearance: none; background: transparent; }
+#youtube-sponsor-seek::-webkit-slider-runnable-track { height: 6px; background: transparent; }
+#youtube-sponsor-seek::-webkit-slider-thumb { appearance: none; -webkit-appearance: none; width: 16px; height: 16px; margin-top: -5px; border-radius: 50%; background: #fff; border: 1px solid #152238; }
+#youtube-sponsor-seek::-moz-range-track, #youtube-sponsor-seek::-moz-range-progress { height: 6px; background: transparent; }
+#youtube-sponsor-seek::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: #fff; border: 1px solid #152238; }
+#youtube-sponsor-seek:disabled { cursor: not-allowed; opacity: .65; }
+.youtube-control-row { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 12px; }
+.youtube-control-row button { border: 1px solid #526a82; border-radius: 5px; color: #fff; background: #142237; padding: 5px 8px; font: inherit; }
+.youtube-control-row button:focus-visible, .youtube-sponsor-controls input:focus-visible { outline: 2px solid #67dce5; outline-offset: 2px; }
+.youtube-control-spacer { flex: 1; }
+#youtube-sponsor-volume { width: min(82px, 16vw); min-width: 36px; }
+#youtube-sponsor-time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+@media (max-width: 400px) { .youtube-sponsor-controls { padding: 6px 8px; } .youtube-control-row { gap: 5px; } }
+.youtube-sponsor-settings { border: 1px solid #526a82; border-radius: 6px; min-width: 0; margin: 0; padding: 8px; }
+.youtube-sponsor-settings legend { color: #e1edf8; font-weight: 600; }
+.youtube-sponsor-settings label { display: flex; align-items: center; gap: 6px; padding: 3px 0; }
+.youtube-sponsor-settings input { flex: none; accent-color: #67dce5; }
+.youtube-sponsor-swatch { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 2px; }
+.youtube-sponsor-sponsor { background: #00d400; }
+.youtube-sponsor-selfpromo { background: #ffff00; }
+.youtube-sponsor-interaction { background: #cc00ff; }
+.youtube-sponsor-intro { background: #00ffff; }
+.youtube-sponsor-outro { background: #0202ed; }
+.youtube-sponsor-preview { background: #008fd6; }
+.youtube-sponsor-music_offtopic { background: #ff69b4; }
+.youtube-sponsor-filler { background: #7300ff; }
+.youtube-sponsor-hook { background: #d69e00; }
+
+/* Keep independent, CSRF-protected watch actions in a single responsive row. */
+.youtube-watch-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 0 0 12px; }
+.youtube-watch-actions form { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0; min-width: 0; max-width: 100%; }
+.youtube-watch-actions label { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
+.youtube-watch-actions select { min-width: 0; max-width: min(240px, 100%); font: inherit; color: #e1edf8; background: #1a3049; border: 1px solid #526a82; border-radius: 7px; padding: 6px 8px; color-scheme: dark; }
+.youtube-watch-actions button, .youtube-watch-actions .play { white-space: nowrap; }
+.youtube-watch-actions select:focus-visible { outline: 2px solid #67dce5; outline-offset: 2px; }
+.youtube-control-row { flex-wrap: wrap; }

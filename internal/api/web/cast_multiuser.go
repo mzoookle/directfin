@@ -108,6 +108,10 @@ func (b *multiuserBrowser) castURL(r *http.Request, resource identity.CastResour
 // No grants are generated on listing/search pages, only on the selected controller.
 func (b *multiuserBrowser) serveCastController(w http.ResponseWriter, r *http.Request, x *library.Index, remote *subsonic.RemoteMusic, music bool) {
 	q := r.URL.Query()
+	if q.Has("youtube") {
+		b.serveYouTubeCastController(w, r)
+		return
+	}
 	for k, v := range q {
 		if (k != "item" && k != "source" && k != "track") || len(v) != 1 || v[0] == "" {
 			http.Error(w, "Invalid parameters", 400)
@@ -193,6 +197,10 @@ func (b *multiuserBrowser) serveCastController(w http.ResponseWriter, r *http.Re
 }
 
 func (b *multiuserBrowser) serveCastReceiver(w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.URL.Path, castYouTubePrefix) {
+		b.serveYouTubeCastReceiver(w, r)
+		return
+	}
 	resource, ok := castReceiverResource(r.URL.Path)
 	if !ok {
 		http.NotFound(w, r)

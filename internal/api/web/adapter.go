@@ -30,6 +30,7 @@ type Adapter struct {
 	Credentials auth.Credentials
 	Limiter     *auth.Limiter
 	Music       bool
+	Youtube     bool
 	Remote      *subsonic.RemoteMusic
 	Cast        bool
 	CastBase    string
@@ -49,6 +50,7 @@ type entry struct {
 }
 type view struct {
 	RemoteMusic bool
+	Youtube     bool
 	AccountUser string
 	AccountCSRF string
 	AccountAdmin bool

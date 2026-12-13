@@ -21,6 +21,7 @@ type invidiousHistoryRequest struct {
 	digest       [32]byte
 	op, videoID  string
 	localEnabled bool
+	web          *subsonicAccess
 }
 
 type invidiousHistoryStore interface {
@@ -30,7 +31,7 @@ type invidiousHistoryStore interface {
 // History accepts only the authenticated account identity. The store validates
 // the credential, account revision and permissions again within its transaction.
 func (s *InvidiousCredentials) History(ctx context.Context, id string, revision int64, digest [32]byte, op, videoID string, localEnabled bool) ([]string, error) {
-	req := invidiousHistoryRequest{id, revision, digest, op, videoID, localEnabled}
+	req := invidiousHistoryRequest{id: id, revision: revision, digest: digest, op: op, videoID: videoID, localEnabled: localEnabled}
 	if !idPattern.MatchString(id) || revision < 1 || digest == ([32]byte{}) {
 		return nil, ErrUnauthorized
 	}
@@ -60,6 +61,16 @@ func (s *InvidiousCredentials) History(ctx context.Context, id string, revision 
 func (q invidiousHistoryRequest) access(u User, r invidiousRecord, mask LibraryPermissions) (bool, error) {
 	if !r.valid() || !mask.Valid() {
 		return false, ErrInvalid
+	}
+	if q.web != nil {
+		// The storage transaction has already validated the Web session.
+		if u.ID != q.id || u.Disabled || u.Revision != q.web.revision {
+			return false, ErrUnauthorized
+		}
+		if !r.permitted(u, mask) {
+			return false, ErrInvidiousDenied
+		}
+		return false, nil // Web YouTube is remote-only.
 	}
 	if u.ID != q.id || u.Disabled || u.Revision != q.revision || !r.configured(u) || subtle.ConstantTimeCompare(r.Digest, q.digest[:]) != 1 {
 		return false, ErrUnauthorized

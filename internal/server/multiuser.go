@@ -144,6 +144,11 @@ func buildMultiuserAdapters(c config.Config, lib *library.Store, service *identi
 		if err != nil {
 			return nil, err
 		}
+		if len(invWeb) > 0 && invWeb[0].youtube != nil {
+			if err := webapi.EnableYoutube(a.browser, invWeb[0].youtube); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return a, nil
 }

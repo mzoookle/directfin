@@ -231,6 +231,13 @@ func Run() error {
 	if err != nil {
 		return err
 	}
+	youtubeWeb, err := config.APIEnabled("DIRECTFIN_API_YOUTUBE_WEB", false)
+	if err != nil {
+		return err
+	}
+	if youtubeWeb && (!c.Multiuser || !c.Web || !invEnabled || invConfig.AuthMode != "multiuser") {
+		return errors.New("YouTube Web requires multiuser Web and the multiuser Invidious adapter")
+	}
 	var catalog *musiccatalog.Provider
 	if invEnabled && invConfig.CatalogURL != "" && c.Subsonic && c.InvidiousOrigin != "" && c.YTMusicOrigin != "" {
 		catalog = musiccatalog.NewProvider()
@@ -275,6 +282,9 @@ func Run() error {
 			}
 			inv = adapter
 			invWeb = invidiousWebConfig{credentials: credentials, origin: invConfig.PublicURL, catalog: catalog}
+			if youtubeWeb {
+				invWeb.youtube = adapter
+			}
 		}
 		multi, err = buildMultiuserAdapters(c, store, service, invWeb)
 		if err != nil {

@@ -90,6 +90,13 @@ func (q invidiousPlaylistRequest) apply(rows []invidiousaccount.Playlist, local 
 		p := &stored[index]
 		switch c.Op {
 		case "delete":
+			if q.web != nil {
+				for _, e := range p.Entries {
+					if invidiousaccount.LocalVideo(e.VideoID) {
+						return nil, nil, ErrInvidiousDenied
+					}
+				}
+			}
 			stored = append(stored[:index], stored[index+1:]...)
 			return stored, visible, nil
 		case "rename":
