@@ -453,6 +453,12 @@ func (a *Adapter) serveMedia(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	a.serveMediaResponse(w, r, u, nil)
+}
+
+// Web playback shares the streaming budget and range handling, but uses its own
+// grant and session checks. A non-nil recheck also restricts the response MIME.
+func (a *Adapter) serveMediaResponse(w http.ResponseWriter, r *http.Request, u *url.URL, recheck func() bool) {
 	ranges := r.Header.Values("Range")
 	if len(ranges) > 1 || (len(ranges) == 1 && !rangePattern.MatchString(ranges[0])) {
 		fail(w, 400, "unsupported byte range")
@@ -483,6 +489,9 @@ func (a *Adapter) serveMedia(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer res.Body.Close()
+	if recheck != nil && !recheck() {
+		return
+	}
 	if res.StatusCode == 416 {
 		if cr := res.Header.Get("Content-Range"); strings.HasPrefix(cr, "bytes */") {
 			if _, e := strconv.ParseUint(strings.TrimPrefix(cr, "bytes */"), 10, 64); e == nil {
@@ -499,6 +508,10 @@ func (a *Adapter) serveMedia(w http.ResponseWriter, r *http.Request) {
 	typ, _, e := mime.ParseMediaType(res.Header.Get("Content-Type"))
 	if e != nil || !(strings.HasPrefix(typ, "audio/") || strings.HasPrefix(typ, "video/") || typ == "application/octet-stream") || (res.Header.Get("Content-Encoding") != "" && res.Header.Get("Content-Encoding") != "identity") {
 		fail(w, 502, "unexpected media content")
+		return
+	}
+	if recheck != nil && typ != "video/mp4" && typ != "audio/mp4" && typ != "application/octet-stream" {
+		fail(w, 502, "unexpected web video content")
 		return
 	}
 	if res.StatusCode == 206 && !contentRangePattern.MatchString(res.Header.Get("Content-Range")) {

@@ -16,6 +16,7 @@ const youtubeRoot = "/browse/youtube/"
 type youtubeView struct {
 	view
 	Videos []invidious.WebVideo
+	Watch  *invidious.WebPlayable
 }
 
 // EnableYoutube is startup-only. Do not expose this capability outside the
@@ -29,7 +30,11 @@ func EnableYoutube(h http.Handler, a *invidious.Adapter) error {
 	return nil
 }
 
-func (b *multiuserBrowser) serveYoutube(w http.ResponseWriter, r *http.Request, nav view) {
+func (b *multiuserBrowser) serveYoutube(w http.ResponseWriter, r *http.Request, nav view, userID string) {
+	if r.URL.Path == youtubeRoot+"stream" {
+		b.youtube.WebStream(w, r, userID, func() bool { return b.youtubeRecheck(w, r) })
+		return
+	}
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", "GET")
 		http.Error(w, "Method not allowed", 405)
@@ -42,6 +47,36 @@ func (b *multiuserBrowser) serveYoutube(w http.ResponseWriter, r *http.Request, 
 	q, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
 		http.Error(w, "Invalid parameters", 400)
+		return
+	}
+	if r.URL.Path == youtubeRoot+"dash.js" || r.URL.Path == youtubeRoot+"player.js" || r.URL.Path == youtubeRoot+"player.css" {
+		if len(q) != 0 {
+			http.Error(w, "Invalid parameters", 400)
+			return
+		}
+		serveYoutubeAsset(w, r)
+		return
+	}
+	if r.URL.Path == youtubeRoot+"manifest" {
+		if len(q) != 1 || len(q["v"]) != 1 || q.Get("v") == "" {
+			http.Error(w, "Invalid parameters", 400)
+			return
+		}
+		if !youtubeDashAvailable() {
+			http.NotFound(w, r)
+			return
+		}
+		body, status := b.youtube.WebDASH(r.Context(), q.Get("v"), userID)
+		if !b.youtubeRecheck(w, r) {
+			return
+		}
+		if status != 200 {
+			http.Error(w, "DASH unavailable", status)
+			return
+		}
+		w.Header().Set("Content-Type", "application/dash+xml")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+		_, _ = w.Write(body)
 		return
 	}
 	if id, ok := strings.CutPrefix(r.URL.Path, youtubeRoot+"thumbnail/"); ok {
@@ -67,7 +102,7 @@ func (b *multiuserBrowser) serveYoutube(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	for k, v := range q {
-		if (k != "q" && k != "page") || len(v) != 1 {
+		if (k != "q" && k != "page" && k != "v") || len(v) != 1 {
 			http.Error(w, "Invalid parameters", 400)
 			return
 		}
@@ -83,7 +118,36 @@ func (b *multiuserBrowser) serveYoutube(w http.ResponseWriter, r *http.Request, 
 	}
 	v := youtubeView{view: nav}
 	v.Search = term
-	if term != "" {
+	responseStatus := http.StatusOK
+	if q.Has("v") {
+		if len(q) != 1 || q.Get("v") == "" {
+			http.Error(w, "Invalid video request", 400)
+			return
+		}
+		watch, status := b.youtube.WebPlayback(r.Context(), q.Get("v"), userID)
+		if !b.youtubeRecheck(w, r) {
+			return
+		}
+		if status == 200 {
+			watch.DASH = watch.DASH && youtubeDashAvailable()
+			if !watch.DASH && watch.Token == "" {
+				status = 422
+			}
+		}
+		if status != 200 {
+			responseStatus = status
+			switch status {
+			case 422:
+				v.Notice = "No compatible video stream. Try another video or verify the DASH bundle is installed."
+			case 429, 503:
+				v.Notice = "YouTube is temporarily busy. Reload to retry."
+			default:
+				v.Notice = "Video unavailable. Try another video."
+			}
+		} else {
+			v.Watch = &watch
+		}
+	} else if term != "" {
 		rows, status := b.youtube.WebSearch(r.Context(), term, p)
 		if status != 200 {
 			http.Error(w, "YouTube search unavailable", status)
@@ -107,7 +171,10 @@ func (b *multiuserBrowser) serveYoutube(w http.ResponseWriter, r *http.Request, 
 		}
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; img-src 'self'; media-src 'self' blob:; script-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+	if responseStatus != http.StatusOK {
+		w.WriteHeader(responseStatus)
+	}
 	_ = page.ExecuteTemplate(w, "page.html", v)
 }
 

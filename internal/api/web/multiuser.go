@@ -152,7 +152,7 @@ func (b *multiuserBrowser) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				a.decorateView(x, &nav, "")
 				nav.Active = "youtube"
 			}
-			b.serveYoutube(w, r, nav)
+			b.serveYoutube(w, r, nav, principal.ID)
 			return
 		}
 		// Fail closed for the optional navigation link without breaking existing pages.

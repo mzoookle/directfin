@@ -1,0 +1,97 @@
+/* Only the adaptive YouTube watch page loads this stylesheet. */
+.youtube-player-frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: 62vh;
+  margin-bottom: 18px;
+  background: #030912;
+  border-radius: 12px;
+  overflow: hidden;
+}
+.player-area .youtube-player-frame video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  border-radius: 0;
+  object-fit: contain;
+}
+.youtube-player-frame:fullscreen {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  aspect-ratio: auto;
+  margin: 0;
+  border-radius: 0;
+  background: #000;
+}
+.youtube-player-tools {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px;
+  box-sizing: border-box;
+  pointer-events: none;
+}
+.youtube-player-tools > * { pointer-events: auto; }
+/* Hide custom controls only in frame fullscreen, never in the inline player. */
+.youtube-player-frame:fullscreen.youtube-tools-idle .youtube-player-tools {
+  visibility: hidden;
+}
+.youtube-player-tools .youtube-tool {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid #526a82;
+  border-radius: 8px;
+  background: rgba(9, 21, 34, .92);
+  color: #e1edf8;
+  cursor: pointer;
+  list-style: none;
+  box-sizing: border-box;
+}
+.youtube-tool::-webkit-details-marker { display: none; }
+.youtube-tool .icon { width: 22px; height: 22px; }
+.youtube-tool:hover, #youtube-settings[open] > summary { border-color: #67dce5; color: #67dce5; }
+.youtube-settings-panel {
+  position: absolute;
+  top: 58px;
+  right: 10px;
+  width: min(280px, calc(100% - 20px));
+  max-height: calc(100% - 68px);
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 14px;
+  border: 1px solid #526a82;
+  border-radius: 10px;
+  background: rgba(12, 26, 43, .98);
+  color: #e1edf8;
+  box-shadow: 0 8px 24px #0008;
+  display: grid;
+  gap: 8px;
+  font-size: 14px;
+}
+#youtube-settings:not([open]) .youtube-settings-panel { display: none; }
+.youtube-settings-panel label { color: #b8cde2; font-size: 13px; }
+.youtube-settings-panel select, .youtube-settings-panel button {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  font: inherit;
+  color: #e1edf8;
+  background: #1a3049;
+  border: 1px solid #526a82;
+  border-radius: 6px;
+  padding: 8px;
+  color-scheme: dark;
+}
+.youtube-settings-panel :disabled { opacity: .55; cursor: not-allowed; }
+.youtube-settings-panel small { color: #b8cde2; line-height: 1.4; }
+.youtube-settings-panel select:focus-visible { outline: 2px solid #67dce5; outline-offset: 2px; }
