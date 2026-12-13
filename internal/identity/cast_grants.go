@@ -23,18 +23,20 @@ const (
 	CastRemoteAudio   CastKind = "remote-audio"
 	CastLocalArtwork  CastKind = "local-artwork"
 	CastRemoteArtwork CastKind = "remote-artwork"
+	CastYouTubeVideo  CastKind = "youtube"
 )
 
 // CastResource must be derived from a server-validated library item or remote
 // track, not a client-supplied media category. A future HTTP adapter must verify
 // the exact resource against its current permission-filtered index on both
-// issuance and redemption. Source is required only for a video file.
+// issuance and redemption. Source binds a video file or an encrypted YouTube stream.
 type CastResource struct {
 	Kind         CastKind
 	Item, Source string
 }
 
 var castRemoteID = regexp.MustCompile(`^yt:[A-Za-z0-9_-]{11}$`)
+var castYouTubeID = regexp.MustCompile(`^[A-Za-z0-9_-]{11}$`)
 
 func (r CastResource) valid() bool {
 	switch r.Kind {
@@ -44,6 +46,8 @@ func (r CastResource) valid() bool {
 		return idPattern.MatchString(r.Item) && r.Source == ""
 	case CastRemoteAudio, CastRemoteArtwork:
 		return castRemoteID.MatchString(r.Item) && r.Source == ""
+	case CastYouTubeVideo:
+		return castYouTubeID.MatchString(r.Item) && !invidiousHistoryLocalID.MatchString(r.Item) && digestPattern.MatchString(r.Source)
 	default:
 		return false
 	}
@@ -60,7 +64,7 @@ func (r CastResource) allowed(mask LibraryPermissions) bool {
 		return mask.TV()
 	case CastLocalAudio, CastLocalArtwork:
 		return mask.LocalMusic()
-	case CastRemoteAudio, CastRemoteArtwork:
+	case CastRemoteAudio, CastRemoteArtwork, CastYouTubeVideo:
 		return mask.RemoteMusic()
 	}
 	return false
@@ -106,6 +110,21 @@ func (g *CastGrants) authorize(ctx context.Context, id, digest string, r CastRes
 	}
 	if !r.allowed(mask) {
 		return Principal{}, ErrUnauthorized
+	}
+	if r.Kind == CastYouTubeVideo {
+		// Remote music alone does not grant YouTube access. Recheck the live
+		// browser session and remote-video opt-in inside the existing store transaction.
+		store, ok := g.service.store.(invidiousCredentialStore)
+		if !ok {
+			return Principal{}, ErrInvalid
+		}
+		status, err := store.invidiousCredential(ctx, subsonicAccess{id, digest, p.Revision, g.service.now().Unix()}, invStatus, nil)
+		if err != nil {
+			return Principal{}, err
+		}
+		if !status.Allowed {
+			return Principal{}, ErrUnauthorized
+		}
 	}
 	return p, nil
 }
