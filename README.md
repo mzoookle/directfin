@@ -7,7 +7,7 @@ A lightweight Go, read-only movie/TV/music server implementing small Jellyfin-, 
 
 ## Brand and web experience
 
-The following are approved **design concept boards**, not screenshots of the shipping web UI. They illustrate the Directfin identity and visual direction. The web interface implements the logo, library cards, browsing, unified search and single-file playback; the concept also depicts future features such as watch history, watchlists, playlists and a persistent playback bar that are **not implemented**.
+The following are approved **design concept boards**, not screenshots of the shipping web UI. They illustrate the Directfin identity and visual direction. The web interface implements the logo, library cards, browsing, unified search and single-file playback; the concept also depicts future local-library features such as watch history, watchlists, playlists and a persistent playback bar. The optional YouTube interface has separate shared history and playlists.
 <!--
 ![Directfin brand identity system concept](assets/branding/brand-identity-concept.png)
 -->
@@ -31,8 +31,8 @@ The following are approved **design concept boards**, not screenshots of the shi
 | Official Plex apps | Not supported: no Plex account claiming, cloud discovery or account authentication. Do not provide Plex account tokens. |
 | Moonfin (Jellyfin mode) | Login, browsing, playback and artwork confirmed. |
 | VLC (DLNA) | Discovery, movies and TV hierarchy, artwork, playback and seeking confirmed. |
-| Embedded web browser | Local video/music and hybrid music search, album browsing, artwork, page-local queues, radio and lyrics validated. |
-| Google Cast receivers | Local movies/TV and MP3/FLAC plus single remote AAC/M4A tracks, metadata, artwork and seeking validated on compatible receivers. |
+| Embedded web browser | Local video/music and hybrid music search, album browsing, artwork, page-local queues, radio and lyrics; optional YouTube video playback, history, subscriptions, private playlists and captions validated. |
+| Google Cast receivers | Local movies/TV and MP3/FLAC plus single remote AAC/M4A tracks, metadata, artwork and seeking; optional progressive YouTube MP4 casting validated on compatible receivers.
 | Wholphin (Jellyfin) | Login, browsing, artwork and playback confirmed. |
 | ARVIO (Subsonic) and DSub2000 | Local music and server-side remote discovery/playback validated; client UI support varies. |
 | Tempus | Local/remote music and Instant Mix (similar songs) validated. |
@@ -41,11 +41,15 @@ The following are approved **design concept boards**, not screenshots of the shi
 | Videre (mobile/TV, Invidious adapter) | Local/remote music, remote videos, history, subscriptions, feeds and private server playlists validated; native Music Likes remain device-local. |
 | Jellyfin Android TV, other independent clients | Not yet validated. |
 
-No server-side transcoding or remuxing is available. Playback depends on the player's native media-format and codec support. Persistent watched IDs, subscriptions and private playlists are supported by the optional Invidious account API only; the other media adapters do not gain this state. Playback resume positions and persistent queues are not implemented. Optional catalog-based song radio is available; remote results are not in the scanned library. Report the client/version and sanitized request logs when encountering errors.
+No server-side transcoding or remuxing is available. Playback depends on the player's native media-format and codec support. Persistent watched IDs, subscriptions and private playlists are shared by the optional Invidious account API and YouTube Web; the other media adapters do not gain this state. Playback resume positions and persistent queues are not implemented. Optional catalog-based song radio is available; remote results are not in the scanned library. Report the client/version and sanitized request logs when encountering errors.
 
 ## Videre / Invidious compatibility
 
 Use the [production Invidious guide](docs/invidious-deployment.md) for configuration, private upstream access, Videre accounts, Incus and Pomerium routing, backup and rollback. See [monitoring](docs/invidious-monitoring.md) and the [Invidious Grafana dashboard](docs/directfin-invidious-grafana.json). The dedicated listener is disabled by default and is not a full Invidious replacement.
+
+## Native YouTube Web
+
+Optional, disabled by default. Enable the multiuser Web and Invidious adapters to use search, adaptive video, history, subscriptions, playlists, captions, SponsorBlock and progressive Chromecast through the Directfin browser. See [YouTube Web deployment](docs/youtube-web.md). No API key is required for the Web session; Videre continues to use its existing credentials. ARVIO's dedicated YouTube integration is not included in this release.
 
 ## Install
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.4.1 — Native YouTube Web
+
+- Optional authenticated YouTube browser with search, latest uploads, progressive MP4, static adaptive DASH (AVC/AV1 + AAC), quality selection and fullscreen controls.
+- Shared Invidious account history, subscriptions and private playlists; no dedicated browser API key or new identity schema.
+- Native WebVTT captions with Companion recovery, optional server-proxied SponsorBlock, colored seek bar and browser-local preferences.
+- Progressive MP4 Chromecast through the existing session-bound receiver grants; no direct receiver access to Invidious.
+- See [release notes](docs/releases/v1.4.1.md) and [YouTube Web deployment](docs/youtube-web.md) for limits and setup.
+
 ## v1.4.0 — Invidious and Videre integration
 
 - Optional dedicated Invidious-compatible listener for Videre, with per-account API keys, bounded upstream access and encrypted playback grants.

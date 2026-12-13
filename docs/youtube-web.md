@@ -1,53 +1,92 @@
-# YouTube Web (v1.4.1 development — Phase 1)
+# Native YouTube Web (v1.4.1)
 
-The built-in multiuser browser can optionally search remote YouTube videos and
-load thumbnails through Directfin's existing private Invidious transport. This
-first increment is a search preview, not a video player. Native playback,
-account synchronization, captions, SponsorBlock and Cast are later increments.
+Directfin's optional multiuser browser plays remote YouTube videos through its
+configured Invidious instance. It shares Directfin account history, subscriptions
+and private playlists with compatible Videre clients, not an upstream Google account.
 
-Merge into your existing multiuser Web + Invidious configuration:
+## Enable
+
+Start with a working [multiuser deployment](multiuser.md) and
+[Invidious configuration](invidious-deployment.md). Merge these settings into
+that configuration (do not replace existing secrets or origins):
 
 ```dotenv
+DIRECTFIN_MULTIUSER_ENABLED=true
+DIRECTFIN_API_WEB=true
+DIRECTFIN_API_INVIDIOUS=true
+DIRECTFIN_INVIDIOUS_AUTH_MODE=multiuser
 DIRECTFIN_API_YOUTUBE_WEB=true
+DIRECTFIN_INVIDIOUS_HISTORY=true
+# Optional; leave unset to disable SponsorBlock.
+# DIRECTFIN_YOUTUBE_SPONSORBLOCK_URL=http://sponsorblock:8080
 ```
 
-Default: `false`. The option accepts Go boolean values; use `true` or `false`.
-It requires `DIRECTFIN_MULTIUSER_ENABLED=true`, `DIRECTFIN_API_WEB=true`,
-`DIRECTFIN_API_INVIDIOUS=true` and `DIRECTFIN_INVIDIOUS_AUTH_MODE=multiuser`,
-including the existing required public origin and grant secret. See
-[invidious-deployment.md](invidious-deployment.md). No new secret, migration,
-public port, service or frontend runtime is needed. Neither Subsonic nor the
-optional catalog is required by this remote-only feature. Existing Videre
-credentials, account cookies and playback grants are unchanged.
+YouTube Web defaults to false. The existing Invidious public origin and grant
+secret remain required, even if only the Web player is used. History enables
+shared account features. Subsonic indexing and the optional YouTube Music
+catalog are not required for remote YouTube video. Administrators and members
+with both Remote video and Remote music permission can access the feature using
+local login or OIDC. No dedicated Invidious API key is required in the browser.
 
-Sign into the existing Directfin Web interface using local login or Keycloak.
-Administrators can access YouTube; members must have both Remote video and
-Remote music enabled, as for the Invidious API. No dedicated API key is needed
-in the browser. The navigation link is shown only when permitted. Browse
-`/browse/youtube/` on the existing Web origin; enter a search term. Results
-are limited to 50 validated remote video rows per page; page numbers are 1–100
-and search terms are limited to 200 UTF-8 bytes. An empty search does not call
-upstream. Reserved local music IDs and explicitly nonlisted/private rows are
-excluded. The result cards deliberately have disabled playback controls.
+For adaptive playback in a source build, use the reviewed, tracked dash.js
+bundle in `internal/api/web/youtube_assets/`. See [DASH](youtube-web-dash.md)
+for vendoring instructions. Do not fetch dependencies during container runtime.
+Without the bundle, compatible progressive MP4 remains available.
 
-Search and thumbnail routes resolve the existing Web session and permissions
-before upstream work and recheck before disclosure. The adapter uses the same
-fixed upstream HTTP transport and eight-slot metadata admission limit as the
-existing listener; no new arbitrary proxy is exposed. Thumbnails are served
-only via a fixed validated video-ID path. Redirects and invalid content are
-rejected. No API key or browser cookie is forwarded upstream, and no raw upstream
-metadata or playback URL is returned to the browser. Search result text is HTML
-escaped. Keep the regular Web origin protected and never bypass its session
-authentication. Do not add public Pomerium exceptions for `/browse/youtube/`.
+## Network and security
 
-## Validation
+Keep the configured Invidious upstream private and reachable by Directfin.
+The normal `/browse/youtube/` routes require the Directfin Web session and
+permissions; no anonymous reverse-proxy exception is needed. When using Cast,
+retain only the existing scoped `/browse/cast-receiver/` receiver exception
+on the configured Cast origin. Receivers require resource-bound, expiring grants,
+not a Web cookie. The normal Cast controller is authenticated. Use trusted TLS
+origins and redact query strings from reverse-proxy and access logs, including
+Cast grants and encrypted media tokens. Treat them as temporary credentials.
 
-- Check disabled mode (no link, 404) and startup rejection of incompatible settings.
-- Sign in as an admin and as a permitted member without an Invidious API key;
-  confirm search and thumbnails. Denied members must not see the navigation link
-  or retrieve direct search/image routes (403). Anonymous page requests redirect
-  to login; anonymous images return 401. Revoke permission and repeat.
-- Check search pagination, empty search, invalid queries, escaped HTML, upstream
-  errors and existing Videre API-key authentication. Verify no external Invidious
-  calls from the browser and no credentials in upstream logs.
-- Run `go test ./...`, `go test -race ./...`, `go vet ./...`, and build.
+Search, images, captions, manifest generation and streaming use validated IDs
+and the configured upstream, not browser-supplied destination URLs. SponsorBlock
+is a separate trusted, administrator-configured service with hash-prefix lookups;
+there is no automatic public-server fallback. Authorization is rechecked for
+subsequent media requests; already-open streams may continue after revocation.
+
+## Use and limitations
+
+- Open `/browse/youtube/`. Latest uploads is the default when account features
+  are enabled; use Search, Subscriptions, History and Playlists to browse.
+- Supported static DASH uses AVC or AV1 MP4 video and AAC audio. Quality and
+  4K availability depend on upstream formats and browser/device support.
+  Progressive MP4 (typically 360p/720p) is a fallback where offered.
+- The gear menu includes quality, codec, captions, and optional SponsorBlock.
+  Fullscreen controls hide during inactivity. Native controls are a fallback
+  where custom controls are unavailable.
+- History records watched video IDs, not resume positions. Subscriptions and
+  private playlists share the existing account store; refresh clients to see
+  changes. Feeds are bounded and can be partial. Local-music records are not
+  exposed in the YouTube Web views. Mixed playlist deletion is protected.
+- Captions support available languages and Companion recovery. Upstream styles
+  and positions are not preserved. SponsorBlock preferences are browser-local,
+  not account-synced; default auto-skip categories are Sponsor, Self-promotion,
+  Interaction reminder and Non-music section.
+- Cast requires existing Cast configuration, a compatible receiver and an
+  available progressive stream. DASH-only videos cannot be cast in this release.
+  Cast-side captions, SponsorBlock, resume handoff and watched-state reporting
+  are not implemented. No live/HLS, WebM/VP9 guarantee or transcoding.
+
+## Feature reference
+
+[Playback](youtube-web-playback.md) · [DASH](youtube-web-dash.md) ·
+[History](youtube-web-history.md) · [Subscriptions](youtube-web-subscriptions.md) ·
+[Playlists](youtube-web-playlists.md) · [Captions](youtube-web-captions.md) ·
+[SponsorBlock](youtube-web-sponsorblock.md) · [Cast](youtube-web-cast.md).
+These development-phase notes describe individual increments; this overview
+and the release notes supersede earlier statements of planned features.
+
+## Validate before production
+
+Run Go tests, race detector, vet, SponsorBlock JavaScript tests and CI/security
+checks. Exercise anonymous/denied access, cross-account token substitution,
+CSRF, revocation, upstream failure, DASH/MP4 seeking, captions, shared account
+state and physical Cast playback. Inspect browser and receiver traffic to
+confirm private upstream URLs are not contacted directly. See
+[release engineering](releasing.md) for image and artifact verification.
