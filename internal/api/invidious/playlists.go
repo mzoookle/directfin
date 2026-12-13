@@ -1,6 +1,7 @@
 package invidious
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"directfin/internal/invidiousaccount"
@@ -13,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 const privatePlaylistsRoot = "/api/v1/auth/playlists"
@@ -32,9 +34,48 @@ func playlistJSON(w http.ResponseWriter, r *http.Request, dst any, limit int64) 
 		return false
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, limit)
-	d := json.NewDecoder(r.Body)
+	raw, err := io.ReadAll(r.Body)
+	if err != nil || !utf8.Valid(raw) {
+		return false
+	}
+	// encoding/json otherwise accepts duplicate fields (including case
+	// variants) with last-value-wins semantics. Account mutations must have
+	// one unambiguous interpretation. Current payloads are flat objects with
+	// strings or arrays of strings; typed decoding still validates values.
+	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
-	return d.Decode(dst) == nil && d.Decode(new(any)) == io.EOF
+	if d.Decode(dst) != nil || d.Decode(new(any)) != io.EOF {
+		return false
+	}
+	keys := json.NewDecoder(bytes.NewReader(raw))
+	first, err := keys.Token()
+	if err != nil || first != json.Delim('{') {
+		return false
+	}
+	seen := make([]string, 0, 2)
+	for keys.More() {
+		key, err := keys.Token()
+		name, ok := key.(string)
+		if err != nil || !ok {
+			return false
+		}
+		// Match encoding/json's Unicode case-folding rules, not just ASCII
+		// lowercase. Typed decoding has already rejected unknown keys.
+		for _, previous := range seen {
+			if strings.EqualFold(previous, name) {
+				return false
+			}
+		}
+		seen = append(seen, name)
+		var value json.RawMessage
+		if keys.Decode(&value) != nil {
+			return false
+		}
+	}
+	if end, err := keys.Token(); err != nil || end != json.Delim('}') {
+		return false
+	}
+	return true
 }
 func playlistRow(p invidiousaccount.Playlist, page int) map[string]any {
 	start, end := 0, len(p.Entries)

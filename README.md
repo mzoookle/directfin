@@ -38,9 +38,14 @@ The following are approved **design concept boards**, not screenshots of the shi
 | Tempus | Local/remote music and Instant Mix (similar songs) validated. |
 | Symfonium | Local library works with correct Web origin; synchronized local-index search does not discover on-demand remote catalog songs. |
 | Substreamer | Connected to previous production Directfin over mobile data; development LAN login did not reach server. v1.2.0 compatibility unverified. |
+| Videre (mobile/TV, Invidious adapter) | Local/remote music, remote videos, history, subscriptions, feeds and private server playlists validated; native Music Likes remain device-local. |
 | Jellyfin Android TV, other independent clients | Not yet validated. |
 
-No server-side transcoding or remuxing is available. Playback depends on the player's native media-format and codec support. Persistent watch history, resume state, playlists and queues are not implemented. Optional catalog-based song radio is available; remote results are not in the scanned library. Report the client/version and sanitized request logs when encountering errors.
+No server-side transcoding or remuxing is available. Playback depends on the player's native media-format and codec support. Persistent watched IDs, subscriptions and private playlists are supported by the optional Invidious account API only; the other media adapters do not gain this state. Playback resume positions and persistent queues are not implemented. Optional catalog-based song radio is available; remote results are not in the scanned library. Report the client/version and sanitized request logs when encountering errors.
+
+## Videre / Invidious compatibility
+
+Use the [production Invidious guide](docs/invidious-deployment.md) for configuration, private upstream access, Videre accounts, Incus and Pomerium routing, backup and rollback. See [monitoring](docs/invidious-monitoring.md) and the [Invidious Grafana dashboard](docs/directfin-invidious-grafana.json). The dedicated listener is disabled by default and is not a full Invidious replacement.
 
 ## Install
 

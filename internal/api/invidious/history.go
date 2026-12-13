@@ -26,6 +26,7 @@ type HistoryBackend interface {
 
 const historyCookieAAD = "directfin-invidious-history-session-v1\x00"
 const historyCookieTTL = 30 * 24 * time.Hour
+const accountRequestLimit = 4
 
 var historyID = regexp.MustCompile(`^[A-Za-z0-9_-]{11}$`)
 
@@ -45,6 +46,7 @@ func (a *Adapter) EnableHistory(b HistoryBackend, allowInsecureHTTP ...bool) err
 		}
 		slog.Warn("Invidious history uses insecure HTTP testing mode; credentials and history are not protected in transit")
 	}
+	a.accountSlots = make(chan struct{}, accountRequestLimit)
 	a.history = b
 	a.feed = &subscriptionFeed{jobs: make(chan struct{}, 2), workers: make(chan struct{}, 4)}
 	return nil
@@ -106,12 +108,27 @@ func (a *Adapter) serveHistory(w http.ResponseWriter, r *http.Request, subject G
 			return
 		}
 	}
-	if r.URL.Path == "/login" {
+	login := r.URL.Path == "/login"
+	if !login && !a.validHistorySession(r, subject) {
+		authFailure(w, 401)
+		return
+	}
+	// Bound admitted account work, including body parsing, metadata lookups,
+	// storage and response encoding. Authentication has its own limiter.
+	select {
+	case a.accountSlots <- struct{}{}:
+		defer func() { <-a.accountSlots }()
+	default:
+		w.Header().Set("Retry-After", "2")
+		fail(w, 429, "account requests busy")
+		return
+	}
+	if login {
 		a.historyLogin(w, r, subject, q)
 		return
 	}
-	if !a.validHistorySession(r, subject) {
-		authFailure(w, 401)
+	if r.Method == http.MethodGet && r.ContentLength != 0 {
+		fail(w, 400, "unexpected request body")
 		return
 	}
 	path := r.URL.Path
@@ -251,6 +268,12 @@ func (a *Adapter) historyLogin(w http.ResponseWriter, r *http.Request, subject G
 	hash := sha256.Sum256([]byte(password))
 	if r.PostForm.Get("email") != "directfin" || subtle.ConstantTimeCompare(hash[:], subject.Digest[:]) != 1 {
 		authFailure(w, 401)
+		return
+	}
+	// A slow login body must not mint a session for a credential revoked
+	// after the initial request authorization. Reuse the bounded validator.
+	if status := a.authorizeGrant(r, subject); status != 0 {
+		authFailure(w, status)
 		return
 	}
 	token, err := a.sealHistorySession(subject)

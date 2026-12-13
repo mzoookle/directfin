@@ -1,5 +1,9 @@
 # Invidious compatibility preview (Phases 1a–1c)
 
+> Historical implementation notes, not current production configuration.
+> For multiuser deployment, account permissions and the current feature set,
+> see [Invidious deployment](invidious-deployment.md).
+
 This experimental read-only adapter is disabled by default and uses a dedicated
 listener. It validates the client's custom key and forwards approved browsing
 GET requests to a fixed Invidious upstream. It does not use or expose local

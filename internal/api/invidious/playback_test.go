@@ -188,7 +188,7 @@ func TestPlaybackRejections(t *testing.T) {
 	}
 	raw, _ := json.Marshal(mediaGrant{Path: "/videoplayback", Query: "x=1", Expires: time.Now().Add(-time.Minute).Unix()})
 	nonce := make([]byte, a.grants.NonceSize())
-	token := base64.RawURLEncoding.EncodeToString(a.grants.Seal(nonce, nonce, raw, []byte("directfin-media-v1")))
+	token := base64.RawURLEncoding.EncodeToString(a.grants.Seal(nonce, nonce, raw, a.playbackAAD("directfin-media-v2")))
 	if _, _, e := a.openMedia(token); e == nil {
 		t.Fatal("expired grant accepted")
 	}

@@ -205,7 +205,7 @@ func (a *Adapter) serveLocalRoute(w http.ResponseWriter, r *http.Request, subjec
 	art := strings.HasPrefix(r.URL.Path, localArtPrefix)
 	reserved := art
 	for _, s := range p {
-		if localTrackPattern.MatchString(s) || localArtistPattern.MatchString(s) || localAlbumPattern.MatchString(s) {
+		if localTrackPattern.MatchString(s) || localArtistPattern.MatchString(s) || localAlbumPattern.MatchString(strings.TrimPrefix(s, "VL")) {
 			reserved = true
 		}
 	}

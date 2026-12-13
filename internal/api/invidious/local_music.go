@@ -24,7 +24,7 @@ import (
 // Never fall through to a remote video on a reserved local track lookup.
 var localTrackPattern = regexp.MustCompile(`^df[A-Za-z0-9_-]{8}B$`)
 
-const localGrantAAD = "directfin-local-music-v1"
+const localGrantAAD = "directfin-local-music-v2"
 
 func LocalTrackID(id string) string {
 	h := sha256.Sum256([]byte("directfin-local-track-v1\x00" + id))
@@ -155,7 +155,7 @@ func (a *Adapter) sealLocal(t *library.Track, subject GrantSubject) (string, err
 	if _, err = rand.Read(nonce); err != nil {
 		return "", err
 	}
-	token := base64.RawURLEncoding.EncodeToString(a.grants.Seal(nonce, nonce, raw, []byte(localGrantAAD)))
+	token := base64.RawURLEncoding.EncodeToString(a.grants.Seal(nonce, nonce, raw, a.playbackAAD(localGrantAAD)))
 	u := *a.public
 	u.Path = "/videoplayback"
 	u.RawQuery = "dfl=" + token
@@ -172,7 +172,7 @@ func (a *Adapter) openLocal(token string) (localGrant, error) {
 	if e != nil || len(b) < n+a.grants.Overhead() {
 		return g, invalid
 	}
-	raw, e := a.grants.Open(nil, b[:n], b[n:], []byte(localGrantAAD))
+	raw, e := a.grants.Open(nil, b[:n], b[n:], a.playbackAAD(localGrantAAD))
 	if e != nil || json.Unmarshal(raw, &g) != nil || !g.Subject.valid() || g.TrackID == "" || g.ID != LocalTrackID(g.TrackID) || g.Size <= 0 || g.Expires <= time.Now().Unix() {
 		return localGrant{}, invalid
 	}

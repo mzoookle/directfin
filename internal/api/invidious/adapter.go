@@ -1,4 +1,4 @@
-// Package invidious provides a bounded, read-only Invidious compatibility listener.
+// Package invidious provides a bounded Invidious compatibility listener.
 package invidious
 
 import (
@@ -79,9 +79,11 @@ func Load(getenv func(string) string) (Config, bool, error) {
 }
 
 type Adapter struct {
+	metrics       adapterMetrics
 	catalog       *musicCatalog
 	local         *localMusic
 	history       HistoryBackend
+	accountSlots  chan struct{}
 	feed          *subscriptionFeed
 	auth          Authorizer
 	authSlots     chan struct{}
@@ -148,17 +150,29 @@ func fail(w http.ResponseWriter, status int, msg string) {
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
 }
 
-func (a *Adapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (a *Adapter) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	if r.URL.Path == "/videoplayback" && r.URL.Query().Has("dfl") {
-		a.serveLocalMedia(w, r)
-		return
-	}
-	if a.public != nil && r.URL.Path == "/videoplayback" && r.URL.Query().Has("df") {
-		a.serveMedia(w, r)
-		return
+	if r.URL.Path == "/videoplayback" {
+		// Bound and validate before decoding query parameters, even without a key.
+		if len(r.URL.RawQuery) > 17000 {
+			fail(w, 400, "invalid media request")
+			return
+		}
+		q, err := url.ParseQuery(r.URL.RawQuery)
+		if err != nil {
+			fail(w, 400, "invalid media request")
+			return
+		}
+		if q.Has("dfl") {
+			a.serveLocalMedia(w, r)
+			return
+		}
+		if a.public != nil && q.Has("df") {
+			a.serveMedia(w, r)
+			return
+		}
 	}
 	subject, status := a.authorize(r)
 	if status != 0 {
@@ -179,7 +193,7 @@ func (a *Adapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Private Directfin playlist IDs are never sent to the upstream.
-	if strings.Contains(r.URL.Path, "/IVPLdf") {
+	if strings.Contains(r.URL.Path, "/IVPLdf") || strings.Contains(r.URL.Path, "/VLIVPLdf") {
 		fail(w, 404, "playlist unavailable")
 		return
 	}
@@ -203,7 +217,11 @@ func (a *Adapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "invalid YouTube URL")
 		return
 	}
-	if a.catalog != nil && catalogArtPath.MatchString(r.URL.Path) {
+	if strings.HasPrefix(r.URL.Path, "/ggpht/dfcatalog_") {
+		if a.catalog == nil || !catalogArtPath.MatchString(r.URL.Path) {
+			fail(w, 404, "catalog artwork unavailable")
+			return
+		}
 		a.catalog.serveArtwork(w, r)
 		return
 	}

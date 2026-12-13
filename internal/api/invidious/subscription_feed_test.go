@@ -128,6 +128,9 @@ func TestSubscriptionFeed(t *testing.T) {
 	if w.Header().Get("X-Directfin-Feed-Partial") != "true" || requests.Load() != 2 {
 		t.Fatal("partial/calls")
 	}
+	if a.metrics.partialFeeds.Load() != 1 {
+		t.Fatal("partial feed metric missing")
+	}
 	read(req("GET", root+"?max_results=1&page=2", "combined", auth.key, cookie, 200), LocalTrackID(track.ID))
 	read(req("GET", root, "remote", auth.key, cookie, 200), video, older)
 	if requests.Load() != 2 {

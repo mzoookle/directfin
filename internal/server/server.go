@@ -289,6 +289,9 @@ func Run() error {
 		}
 	}
 	monitor := newMonitorWithAdapters(c, store, multi, catalog)
+	if adapter, ok := inv.(*invidious.Adapter); ok {
+		monitor.ExtraMetrics = adapter.WriteMetrics
+	}
 	slog.Info("API configuration", "jellyfin", c.Jellyfin, "emby", c.Emby, "plex", c.Plex, "dlna", c.DLNA, "web", c.Web, "cast", c.Cast, "subsonic", c.Subsonic)
 	if c.Cast {
 		slog.Info("Cast media origin", "origin", c.CastBase)

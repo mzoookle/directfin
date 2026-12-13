@@ -53,10 +53,15 @@ func (a *Adapter) initPlayback(c Config) error {
 			return err
 		}
 	}
-	key := sha256.Sum256([]byte("directfin-invidious-media-v1\x00" + c.Key))
+	// Preview keys are shared with clients; never derive a grant signing key
+	// from one. Preview grants are deliberately invalidated on restart.
+	var key [32]byte
 	if a.auth != nil {
 		key = sha256.Sum256([]byte("directfin-invidious-multiuser-media-v1\x00" + c.GrantSecret))
+	} else if _, err := rand.Read(key[:]); err != nil {
+		return errors.New("could not initialize preview playback grants")
 	}
+	defer clear(key[:])
 	block, err := aes.NewCipher(key[:])
 	if err != nil {
 		return err
@@ -104,6 +109,12 @@ func (a *Adapter) upstream(u *url.URL) string {
 	return v.String()
 }
 
+// Bind playback grants to their configured destination, not the request Host
+// or proxy headers. Leave the account cookie encryption domain unchanged.
+func (a *Adapter) playbackAAD(domain string) []byte {
+	return []byte(domain + "\x00" + a.public.Scheme + "://" + a.public.Host + "\x00" + a.origin.Scheme + "://" + a.origin.Host)
+}
+
 type mediaGrant struct {
 	Path, Query string
 	Expires     int64
@@ -122,7 +133,7 @@ func (a *Adapter) sealMedia(u *url.URL, subject GrantSubject) (string, error) {
 	if _, e = rand.Read(nonce); e != nil {
 		return "", e
 	}
-	token := base64.RawURLEncoding.EncodeToString(a.grants.Seal(nonce, nonce, raw, []byte("directfin-media-v1")))
+	token := base64.RawURLEncoding.EncodeToString(a.grants.Seal(nonce, nonce, raw, a.playbackAAD("directfin-media-v2")))
 	v := *a.public
 	v.Path = "/videoplayback"
 	v.RawQuery = "df=" + token
@@ -138,7 +149,7 @@ func (a *Adapter) openMedia(token string) (*url.URL, GrantSubject, error) {
 		return nil, GrantSubject{}, invalid
 	}
 	n := a.grants.NonceSize()
-	raw, e := a.grants.Open(nil, b[:n], b[n:], []byte("directfin-media-v1"))
+	raw, e := a.grants.Open(nil, b[:n], b[n:], a.playbackAAD("directfin-media-v2"))
 	if e != nil {
 		return nil, GrantSubject{}, invalid
 	}
@@ -245,7 +256,7 @@ func (a *Adapter) servePlaybackMetadata(w http.ResponseWriter, r *http.Request, 
 }
 func (a *Adapter) rewriteVideo(body []byte, base *url.URL, path string, subject GrantSubject) ([]byte, error) {
 	var v map[string]any
-	if json.Unmarshal(body, &v) != nil || v == nil {
+	if json.Unmarshal(body, &v) != nil || v == nil || stringField(v, "videoId") != strings.TrimPrefix(path, "/api/v1/videos/") {
 		return nil, errors.New("invalid video JSON")
 	}
 	formats := map[string]any{}

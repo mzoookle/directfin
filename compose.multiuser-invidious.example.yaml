@@ -1,0 +1,14 @@
+# Optional overlay for either multiuser Compose example. Use a candidate image
+# that includes the Invidious adapter; the base example's published image may
+# predate it. Set all required variables in .env.multiuser (see deployment guide).
+# This overlay intentionally publishes only a loopback host port. A separate
+# containerized reverse proxy can instead use the private container network
+# and directfin:8098; omit ports entirely in that case.
+services:
+  directfin:
+    environment:
+      DIRECTFIN_API_INVIDIOUS: "true"
+      DIRECTFIN_INVIDIOUS_LISTEN: "0.0.0.0:8098"
+      DIRECTFIN_INVIDIOUS_AUTH_MODE: multiuser
+    ports:
+      - "127.0.0.1:8098:8098"

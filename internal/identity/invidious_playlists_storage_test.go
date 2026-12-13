@@ -96,7 +96,18 @@ func playlistsStoreContract(t *testing.T, open func() (Store, error)) {
 	run(b, other, reorder, true, ErrNotFound)
 	run(a, key, rename, true, nil)
 	run(a, key, reorder, false, ErrInvidiousDenied)
-	run(a, key, reorder, true, nil)
+	// Two devices racing with the same observed order must not both commit.
+	results := make(chan error, 2)
+	for i := 0; i < 2; i++ {
+		go func() {
+			_, e := c.Playlists(ctx, a.ID, a.Revision, sha256.Sum256([]byte(key)), reorder, true)
+			results <- e
+		}()
+	}
+	first, second := <-results, <-results
+	if !((first == nil && errors.Is(second, ErrConflict)) || (second == nil && errors.Is(first, ErrConflict))) {
+		t.Fatalf("concurrent reorder: %v, %v", first, second)
+	}
 	run(a, key, reorder, true, ErrConflict)
 	if err = db.Close(); err != nil {
 		t.Fatal(err)
