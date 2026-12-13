@@ -3,6 +3,7 @@ package web
 import (
 	"directfin/internal/api/invidious"
 	"directfin/internal/identity"
+	"directfin/internal/invidiousaccount"
 	"errors"
 	"net/http"
 	"net/url"
@@ -15,8 +16,14 @@ const youtubeRoot = "/browse/youtube/"
 // Reuse the standard browser view and template; only the result body differs.
 type youtubeView struct {
 	view
-	Videos []invidious.WebVideo
-	Watch  *invidious.WebPlayable
+	Videos                                                          []invidious.WebVideo
+	Watch                                                           *invidious.WebPlayable
+	HistoryEnabled, HistoryPage                                     bool
+	SubscriptionsEnabled, SubscriptionsPage, LatestPage, Subscribed bool
+	Subscriptions                                                   []invidiousaccount.Subscription
+	PlaylistsEnabled, PlaylistsPage                                 bool
+	Playlists                                                       []invidiousaccount.Playlist
+	Playlist                                                        *invidiousaccount.Playlist
 }
 
 // EnableYoutube is startup-only. Do not expose this capability outside the
@@ -31,6 +38,18 @@ func EnableYoutube(h http.Handler, a *invidious.Adapter) error {
 }
 
 func (b *multiuserBrowser) serveYoutube(w http.ResponseWriter, r *http.Request, nav view, userID string) {
+	if r.URL.Path == youtubeRoot+"playlists" {
+		b.serveYoutubePlaylists(w, r)
+		return
+	}
+	if r.URL.Path == youtubeRoot+"subscriptions" {
+		b.serveYoutubeSubscriptions(w, r)
+		return
+	}
+	if r.URL.Path == youtubeRoot+"history" {
+		b.serveYoutubeHistory(w, r)
+		return
+	}
 	if r.URL.Path == youtubeRoot+"stream" {
 		b.youtube.WebStream(w, r, userID, func() bool { return b.youtubeRecheck(w, r) })
 		return
@@ -49,7 +68,7 @@ func (b *multiuserBrowser) serveYoutube(w http.ResponseWriter, r *http.Request, 
 		http.Error(w, "Invalid parameters", 400)
 		return
 	}
-	if r.URL.Path == youtubeRoot+"dash.js" || r.URL.Path == youtubeRoot+"player.js" || r.URL.Path == youtubeRoot+"player.css" {
+	if r.URL.Path == youtubeRoot+"dash.js" || r.URL.Path == youtubeRoot+"player.js" || r.URL.Path == youtubeRoot+"player.css" || r.URL.Path == youtubeRoot+"history.js" {
 		if len(q) != 0 {
 			http.Error(w, "Invalid parameters", 400)
 			return
@@ -102,7 +121,7 @@ func (b *multiuserBrowser) serveYoutube(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	for k, v := range q {
-		if (k != "q" && k != "page" && k != "v") || len(v) != 1 {
+		if (k != "q" && k != "page" && k != "v" && k != "history" && k != "subscriptions" && k != "latest" && k != "playlists" && k != "playlist") || len(v) != 1 {
 			http.Error(w, "Invalid parameters", 400)
 			return
 		}
@@ -111,15 +130,64 @@ func (b *multiuserBrowser) serveYoutube(w http.ResponseWriter, r *http.Request, 
 	p := 1
 	if q.Has("page") {
 		p, err = strconv.Atoi(q.Get("page"))
-		if err != nil || p < 1 || p > 100 {
+		if err != nil || p < 1 || p > 150 || (p > 100 && !q.Has("history")) {
 			http.Error(w, "Invalid page", 400)
 			return
 		}
 	}
-	v := youtubeView{view: nav}
+	v := youtubeView{view: nav, HistoryEnabled: b.youtube.WebHistoryEnabled(), SubscriptionsEnabled: b.youtube.WebSubscriptionsEnabled(), PlaylistsEnabled: b.youtube.WebPlaylistsEnabled()}
 	v.Search = term
 	responseStatus := http.StatusOK
-	if q.Has("v") {
+	if q.Has("playlists") || q.Has("playlist") {
+		if !v.PlaylistsEnabled {
+			http.NotFound(w, r)
+			return
+		}
+		if q.Has("q") || q.Has("v") || q.Has("history") || q.Has("latest") || q.Has("subscriptions") || (q.Has("playlist") && q.Has("playlists")) || (q.Has("playlists") && q.Get("playlists") != "1") || (q.Has("playlist") && !invidiousaccount.ValidPlaylistID(q.Get("playlist"))) {
+			http.Error(w, "Invalid parameters", 400)
+			return
+		}
+		v.PlaylistsPage = true
+		if !b.loadYoutubePlaylists(w, r, &v, q.Get("playlist"), p) {
+			return
+		}
+	} else if q.Has("subscriptions") || q.Has("latest") {
+		if !v.SubscriptionsEnabled {
+			http.NotFound(w, r)
+			return
+		}
+		if q.Has("q") || q.Has("v") || q.Has("history") || (q.Has("subscriptions") && q.Has("latest")) || (q.Has("subscriptions") && q.Get("subscriptions") != "1") || (q.Has("latest") && q.Get("latest") != "1") {
+			http.Error(w, "Invalid parameters", 400)
+			return
+		}
+		if q.Has("subscriptions") {
+			v.SubscriptionsPage = true
+			v.Title = "YouTube Subscriptions"
+			if !b.loadYoutubeSubscriptions(w, r, &v, p) {
+				return
+			}
+		} else {
+			v.LatestPage = true
+			v.Title = "Latest uploads"
+			if !b.loadYoutubeLatest(w, r, &v, p) {
+				return
+			}
+		}
+	} else if q.Has("history") {
+		if !v.HistoryEnabled {
+			http.NotFound(w, r)
+			return
+		}
+		if q.Get("history") != "1" || q.Has("q") || q.Has("v") {
+			http.Error(w, "Invalid parameters", 400)
+			return
+		}
+		v.HistoryPage = true
+		v.Title = "YouTube History"
+		if !b.loadYoutubeHistory(w, r, &v, p) {
+			return
+		}
+	} else if q.Has("v") {
 		if len(q) != 1 || q.Get("v") == "" {
 			http.Error(w, "Invalid video request", 400)
 			return
@@ -146,6 +214,27 @@ func (b *multiuserBrowser) serveYoutube(w http.ResponseWriter, r *http.Request, 
 			}
 		} else {
 			v.Watch = &watch
+			if v.PlaylistsEnabled {
+				rows, err := b.auth.YoutubePlaylists(r, invidiousaccount.PlaylistChange{Op: "list"})
+				if err != nil {
+					youtubePlaylistsError(w, err)
+					return
+				}
+				v.Playlists = rows
+			}
+			if v.SubscriptionsEnabled && watch.ChannelID != "" {
+				subs, err := b.auth.YoutubeSubscriptions(r, "list", invidiousaccount.Subscription{})
+				if err != nil {
+					youtubeSubscriptionsError(w, err)
+					return
+				}
+				for _, sub := range subs {
+					if sub.AuthorID == watch.ChannelID {
+						v.Subscribed = true
+						break
+					}
+				}
+			}
 		}
 	} else if term != "" {
 		rows, status := b.youtube.WebSearch(r.Context(), term, p)
@@ -168,6 +257,13 @@ func (b *multiuserBrowser) serveYoutube(w http.ResponseWriter, r *http.Request, 
 		}
 		if p < 100 && len(rows) > 0 {
 			v.Next = link(p + 1)
+		}
+	}
+	if len(q) == 0 && v.SubscriptionsEnabled {
+		v.LatestPage = true
+		v.Title = "Latest uploads"
+		if !b.loadYoutubeLatest(w, r, &v, 1) {
+			return
 		}
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")

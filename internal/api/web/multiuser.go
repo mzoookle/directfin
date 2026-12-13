@@ -72,7 +72,7 @@ func (b *multiuserBrowser) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead && !(youtubeRoute && (p == youtubeRoot+"history" || p == youtubeRoot+"subscriptions" || p == youtubeRoot+"playlists") && r.Method == http.MethodPost) {
 		w.Header().Set("Allow", "GET, HEAD")
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return

@@ -27,6 +27,8 @@ func serveYoutubeAsset(w http.ResponseWriter, r *http.Request) {
 		name = "dash.all.min.js"
 	case youtubeRoot + "player.js":
 		name = "player.js"
+	case youtubeRoot + "history.js":
+		name = "history.js"
 	case youtubeRoot + "player.css":
 		name = "player.css"
 	default:

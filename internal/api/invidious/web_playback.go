@@ -3,6 +3,7 @@ package invidious
 import (
 	"context"
 	"crypto/rand"
+	"directfin/internal/invidiousaccount"
 	"encoding/base64"
 	"encoding/json"
 	"mime"
@@ -17,6 +18,7 @@ import (
 type WebPlayable struct {
 	WebVideo
 	Token, Quality string
+	ChannelID      string
 	DASH           bool
 }
 
@@ -84,6 +86,7 @@ func (a *Adapter) webPlayback(ctx context.Context, id, userID string) (WebPlayab
 		ID       string          `json:"videoId"`
 		Title    string          `json:"title"`
 		Author   string          `json:"author"`
+		AuthorID string          `json:"authorId"`
 		Listed   *bool           `json:"isListed"`
 		Private  bool            `json:"isPrivate"`
 		Unlisted bool            `json:"isUnlisted"`
@@ -120,6 +123,9 @@ func (a *Adapter) webPlayback(ctx context.Context, id, userID string) (WebPlayab
 	}
 	manifest := a.buildWebDASH(rows, v.Length, &base, userID)
 	result := WebPlayable{WebVideo: WebVideo{id, v.Title, v.Author}, DASH: len(manifest) > 0}
+	if invidiousaccount.ValidChannel(v.AuthorID) && !invidiousaccount.LocalArtist(v.AuthorID) {
+		result.ChannelID = v.AuthorID
+	}
 	// Known progressive H.264/AAC itags only. Prefer 720p, fall back to 360p.
 	for _, wanted := range []string{"22", "18"} {
 		for _, f := range v.Formats {

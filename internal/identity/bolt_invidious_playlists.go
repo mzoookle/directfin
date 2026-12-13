@@ -22,6 +22,23 @@ func (s *boltStore) invidiousPlaylists(ctx context.Context, q invidiousPlaylistR
 		if err != nil {
 			return err
 		}
+		if q.web != nil {
+			sessions := tx.Bucket(sessionsBucket).Bucket([]byte(q.id))
+			if sessions == nil {
+				return ErrUnauthorized
+			}
+			raw := sessions.Get([]byte(q.web.digest))
+			if raw == nil {
+				return ErrUnauthorized
+			}
+			var rec Session
+			if err = json.Unmarshal(raw, &rec); err != nil {
+				return err
+			}
+			if !q.web.authorized(u, rec) {
+				return ErrUnauthorized
+			}
+		}
 		r, err := readBoltInvidious(tx.Bucket(invidiousBucket), q.id)
 		if err != nil {
 			return err

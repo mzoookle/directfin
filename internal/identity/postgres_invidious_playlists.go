@@ -23,6 +23,19 @@ func (s *postgresStore) invidiousPlaylists(ctx context.Context, q invidiousPlayl
 	if err != nil {
 		return nil, err
 	}
+	if q.web != nil {
+		var rec Session
+		err = tx.QueryRowContext(ctx, `SELECT user_id,digest,protocol,revision,expires FROM directfin_identity_sessions WHERE user_id=$1 AND digest=$2 FOR UPDATE`, q.id, q.web.digest).Scan(&rec.UserID, &rec.Digest, &rec.Protocol, &rec.Revision, &rec.Expires)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrUnauthorized
+		}
+		if err != nil {
+			return nil, err
+		}
+		if !q.web.authorized(u, rec) {
+			return nil, ErrUnauthorized
+		}
+	}
 	r, err := readPostgresInvidious(ctx, tx, q.id)
 	if err != nil {
 		return nil, err
