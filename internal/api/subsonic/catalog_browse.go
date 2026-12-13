@@ -3,6 +3,7 @@ package subsonic
 import (
 	"context"
 	"directfin/internal/library"
+	"directfin/internal/musiccatalog"
 	"errors"
 	"net/url"
 	"regexp"
@@ -38,9 +39,11 @@ func (p *RemoteMusic) catalogRequest(ctx context.Context, path string, q url.Val
 	defer p.release()
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	u := *p.catalog.origin
-	u.Path, u.RawPath, u.RawQuery = path, "", q.Encode()
-	return p.json(ctx, &u, out)
+	u, err := musiccatalog.Endpoint(p.catalog.origin, path, q)
+	if err != nil {
+		return err
+	}
+	return p.json(ctx, u, out)
 }
 
 type CatalogArtist struct {

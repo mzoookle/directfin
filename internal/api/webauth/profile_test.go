@@ -81,6 +81,12 @@ func TestProfileWeb(t *testing.T) {
 				t.Fatal("missing CSRF")
 			}
 			body := w.Body.String()
+			if strings.Count(body, "Copy server URL") != 1 || strings.Contains(body, `data-copy="connection-`) {
+				t.Fatal("expected one shared server URL copy control")
+			}
+			if !strings.Contains(body, `id="account-server-url" value="`+origin+`"`) || !strings.Contains(body, `data-copy="account-server-url"`) {
+				t.Fatal("missing configured base server URL or copy control")
+			}
 			for _, s := range []string{"alice", origin + "/jellyfin", "Emby · Disabled", "No media password is configured"} {
 				if !strings.Contains(body, s) {
 					t.Fatalf("missing %q", s)

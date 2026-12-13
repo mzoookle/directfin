@@ -41,6 +41,8 @@ type Handler struct {
 	profile             *profileConfig
 	admin               adminBackend
 	music               musicCredentialBackend
+	invidious           *identity.InvidiousCredentials
+	invidiousURL        string
 	setup               *identity.Setup
 }
 
@@ -252,6 +254,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	case musicPath:
 		h.serveMusicCredentials(w, r)
+	case invidiousPath:
+		h.serveInvidious(w, r)
 	case adminPath, adminActionPath:
 		h.serveAdmin(w, r)
 	case passwordPath, profileScriptPath:

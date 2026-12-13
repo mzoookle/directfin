@@ -1,0 +1,7 @@
+# Local account creation
+
+With multiuser Web and local login enabled, sign in as an administrator and open Administration (`/browse/auth/admin`). Expand Create user, choose a username, optional display name, a password of 12–1024 bytes, and initial library permissions. All permission boxes are initially unchecked; explicitly select the categories the member should access. The existing permission editor can change access later. Only member accounts can be created here. Administrator roles are still operator-managed. OIDC-only Web does not expose the form or accept its POST action. No schema migration is required.
+
+For an empty identity database, set `DIRECTFIN_SETUP_TOKEN` to an independent random 64-character hex value, enable local login and Web, and open `/browse/auth/setup`. Remove the token after bootstrap. bbolt permits only one process to hold its database lock. `docker exec ... user create` cannot open the live database. Stop the service and use a one-off container with the same configuration, private persistent database mount and runtime UID/GID, or use the running web interface instead. PostgreSQL supports concurrent CLI access. See `docs/multiuser-startup.md` for directory permissions and stdin password handling.
+
+Test account creation, password login, duplicate usernames, missing/mismatched CSRF, non-admin requests, SSO-only denial, initial permissions, and a restarted server with both bbolt and a disposable PostgreSQL database.

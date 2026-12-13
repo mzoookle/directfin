@@ -14,6 +14,7 @@ type AdminAccount struct {
 	Disabled, PasswordSet     bool
 	Revision                  int64
 	Permissions               LibraryPermissions
+	RemoteVideo               bool
 }
 
 type AdminPage struct {
@@ -22,7 +23,7 @@ type AdminPage struct {
 }
 
 func adminAccount(u User) AdminAccount {
-	return AdminAccount{u.ID, u.Username, u.DisplayName, u.Role, u.Disabled, u.PasswordHash != "", u.Revision, LibraryAll}
+	return AdminAccount{u.ID, u.Username, u.DisplayName, u.Role, u.Disabled, u.PasswordHash != "", u.Revision, LibraryAll, u.Role == RoleAdmin}
 }
 
 // The private extension keeps the base Store contract unchanged. Mutations
@@ -54,7 +55,7 @@ func (m adminMutation) apply(u User) (User, error) {
 		u.Disabled = true
 	case "enable":
 		u.Disabled = false
-	case "revoke":
+	case "revoke", "remote-video-enable", "remote-video-disable":
 	case "reset":
 		if !validPasswordHash(m.hash) {
 			return User{}, ErrInvalid
@@ -134,7 +135,7 @@ func (s *Service) AdminMemberAction(ctx context.Context, token, target string, r
 	m := adminMutation{actorID: p.ID, targetID: target, actorRevision: p.Revision, targetRevision: revision, action: action}
 	_, m.digest, _ = parseToken(token)
 	switch action {
-	case "disable", "enable", "revoke":
+	case "disable", "enable", "revoke", "remote-video-enable", "remote-video-disable":
 		if password != "" {
 			return ErrInvalid
 		}

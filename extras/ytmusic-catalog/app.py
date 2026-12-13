@@ -192,6 +192,10 @@ def album_page(music, ident):
     if not header:
         raise ValueError("album missing")
     album = header[0]
+    # Videre opens public album playlists, not YouTube Music browse IDs.
+    playlist = data.get("audioPlaylistId")
+    if isinstance(playlist, str) and re.fullmatch(r"OLAK5uy_[A-Za-z0-9_-]{1,120}", playlist):
+        album["playlistId"] = playlist
     songs = []
     # Album responses do not have resultType; preserve original positions,
     # including gaps for unavailable tracks. Repeated songs are legitimate.

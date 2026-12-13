@@ -4,6 +4,7 @@ import (
 	"context"
 	"directfin/internal/api/dlna"
 	"directfin/internal/api/emby"
+	"directfin/internal/api/invidious"
 	"directfin/internal/api/jellyfin"
 	"directfin/internal/api/plex"
 	"directfin/internal/api/subsonic"
@@ -13,6 +14,7 @@ import (
 	"directfin/internal/identity"
 	"directfin/internal/library"
 	"directfin/internal/metrics"
+	"directfin/internal/musiccatalog"
 	"directfin/internal/scanner"
 	"errors"
 	"fmt"
@@ -58,7 +60,7 @@ func newMonitor(c config.Config, store *library.Store) *metrics.Monitor {
 	return newMonitorWithAdapters(c, store, nil)
 }
 
-func newMonitorWithAdapters(c config.Config, store *library.Store, multi *multiuserAdapters) *metrics.Monitor {
+func newMonitorWithAdapters(c config.Config, store *library.Store, multi *multiuserAdapters, catalog ...*musiccatalog.Provider) *metrics.Monitor {
 	monitor := &metrics.Monitor{Store: store, Handler: http.NotFoundHandler(), MetricsToken: c.MetricsToken, MusicRequired: c.Subsonic, VideoRequired: c.Jellyfin || c.Emby || c.Plex || c.DLNA || c.Web}
 	creds := auth.Credentials{}
 	if !c.Multiuser {
@@ -69,6 +71,9 @@ func newMonitorWithAdapters(c config.Config, store *library.Store, multi *multiu
 	var remote *subsonic.RemoteMusic
 	if !c.Multiuser && c.Subsonic {
 		remote = subsonic.NewRemoteMusic(c.InvidiousOrigin, c.RemoteMusicMode, c.YTMusicOrigin)
+		if len(catalog) > 0 {
+			remote = remote.WithCatalogProvider(catalog[0])
+		}
 		music = &subsonic.Adapter{Store: store, Credentials: creds, Limiter: limiter, Origin: c.WebOrigin, Remote: remote, ScanStatus: func() (bool, int64) { return monitor.MusicScanning.Load(), monitor.MusicLastScan.Load() }}
 	}
 	if !c.Multiuser && c.Web {
@@ -222,6 +227,19 @@ func Run() error {
 	if e != nil {
 		return e
 	}
+	invConfig, invEnabled, err := invidious.Load(os.Getenv)
+	if err != nil {
+		return err
+	}
+	var catalog *musiccatalog.Provider
+	if invEnabled && invConfig.CatalogURL != "" && c.Subsonic && c.InvidiousOrigin != "" && c.YTMusicOrigin != "" {
+		catalog = musiccatalog.NewProvider()
+		invConfig.CatalogProvider = catalog
+	}
+	var inv http.Handler
+	if invEnabled && invConfig.AuthMode == "multiuser" && (!c.Multiuser || !c.Web || invConfig.PublicURL == "") {
+		return errors.New("Invidious multiuser mode requires Directfin multiuser, Web and a public Invidious origin")
+	}
 	store := &library.Store{}
 	var multi *multiuserAdapters
 	if c.Multiuser {
@@ -230,13 +248,50 @@ func Run() error {
 			return err
 		}
 		defer db.Close()
-		multi, err = buildMultiuserAdapters(c, store, identity.NewService(db))
+		service := identity.NewService(db)
+		invWeb := invidiousWebConfig{catalog: catalog}
+		if invEnabled && invConfig.AuthMode == "multiuser" {
+			credentials, err := identity.NewInvidiousCredentials(service)
+			if err != nil {
+				return errors.New("could not initialize Invidious credentials")
+			}
+			adapter, err := invidious.NewMultiuser(invConfig, invidiousAuthorizer{credentials: credentials})
+			if err != nil {
+				return err
+			}
+			if invConfig.LocalMusicEnabled {
+				if !c.Subsonic {
+					return errors.New("local Invidious music requires DIRECTFIN_API_SUBSONIC for music indexing")
+				}
+				if err := adapter.EnableLocalMusic(store); err != nil {
+					return err
+				}
+			}
+			if invConfig.HistoryEnabled {
+				allowHTTP := os.Getenv("DIRECTFIN_INVIDIOUS_HISTORY_ALLOW_INSECURE_HTTP") == "true"
+				if err := adapter.EnableHistory(invidiousAuthorizer{credentials: credentials}, allowHTTP); err != nil {
+					return err
+				}
+			}
+			inv = adapter
+			invWeb = invidiousWebConfig{credentials: credentials, origin: invConfig.PublicURL, catalog: catalog}
+		}
+		multi, err = buildMultiuserAdapters(c, store, service, invWeb)
 		if err != nil {
 			return err
 		}
 		slog.Info("multiuser authentication enabled", "driver", c.DatabaseDriver)
 	}
-	monitor := newMonitorWithAdapters(c, store, multi)
+	if invEnabled && inv == nil {
+		inv, err = invidious.New(invConfig)
+		if err != nil {
+			return err
+		}
+	}
+	monitor := newMonitorWithAdapters(c, store, multi, catalog)
+	if adapter, ok := inv.(*invidious.Adapter); ok {
+		monitor.ExtraMetrics = adapter.WriteMetrics
+	}
 	slog.Info("API configuration", "jellyfin", c.Jellyfin, "emby", c.Emby, "plex", c.Plex, "dlna", c.DLNA, "web", c.Web, "cast", c.Cast, "subsonic", c.Subsonic)
 	if c.Cast {
 		slog.Info("Cast media origin", "origin", c.CastBase)
@@ -250,6 +305,9 @@ func Run() error {
 		handler           http.Handler
 	}
 	endpoints := []endpoint{{"shared", c.Listen, monitor}}
+	if inv != nil {
+		endpoints = append(endpoints, endpoint{"invidious", invConfig.Listen, inv})
+	}
 	if c.Emby && c.EmbyListen != "off" {
 		endpoints = append(endpoints, endpoint{"emby", c.EmbyListen, protocolListener(monitor, "emby")})
 	}

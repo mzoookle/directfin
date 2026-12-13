@@ -39,6 +39,7 @@ type connection struct {
 
 func (h *Handler) connections() []connection {
 	return []connection{
+		{Name: "Invidious", URL: h.invidiousURL, Detail: "Dedicated API key for compatible video and music clients", Enabled: h.invidious != nil},
 		{"Jellyfin", h.origin + "/jellyfin", "Username and media password", h.profile.jellyfin},
 		{"Emby", h.origin + "/emby", "Username and media password", h.profile.emby},
 		{"Web", h.origin + "/browse/", "Browser login", true},
@@ -63,7 +64,8 @@ var profileScreen = template.Must(template.New("profile").Parse(`<!doctype html>
 <p id="password-help" class="muted">12–1024 bytes; no line breaks or NUL characters.</p><div class="button-row"><button type="button" data-reveal="new-password" aria-controls="new-password" aria-pressed="false">Show new password</button><button type="button" data-copy="new-password" data-secret>Copy new password</button></div>
 <label>Confirm password <input type="password" name="confirm" autocomplete="new-password" required minlength="12" maxlength="1024"></label><button class="primary" type="submit">Save password and sign out</button></form></section>
 <section class="account-panel" aria-labelledby="connections-heading"><h2 id="connections-heading">API connection center</h2><p class="muted">Use your Directfin media password for Jellyfin and Emby. Music uses separate application credentials.</p>
-{{range $i,$c:=.Connections}}<section class="connection{{if not $c.Enabled}} unavailable{{end}}"><h3>{{$c.Name}} · {{if $c.Enabled}}Enabled{{else}}Disabled{{end}}</h3><p>{{$c.Detail}}</p>{{if $c.Enabled}}<label>Server URL <input id="connection-{{$i}}" value="{{$c.URL}}" readonly></label><button type="button" data-copy="connection-{{$i}}">Copy server URL</button>{{else}}<button type="button" disabled>Unavailable</button>{{end}}{{if and $.Music (eq $c.Name "Subsonic / OpenSubsonic")}}<a class="primary" href="/browse/auth/music">Manage music credentials</a>{{end}}</section>{{end}}</section></div>
+<label>Base server URL <input id="account-server-url" value="{{.Origin}}" readonly></label><button type="button" data-copy="account-server-url">Copy server URL</button>
+{{range $i,$c:=.Connections}}<section class="connection{{if not $c.Enabled}} unavailable{{end}}"><h3>{{$c.Name}} · {{if $c.Enabled}}Enabled{{else}}Disabled{{end}}</h3><p>{{$c.Detail}}</p>{{if $c.Enabled}}<label>Server URL <input id="connection-{{$i}}" value="{{$c.URL}}" readonly></label>{{else}}<button type="button" disabled>Unavailable</button>{{end}}{{if and $.Music (eq $c.Name "Subsonic / OpenSubsonic")}}<a class="primary" href="/browse/auth/music">Manage music credentials</a>{{end}}{{if and $c.Enabled (eq $c.Name "Invidious")}}<a class="primary" href="/browse/auth/invidious">Manage Invidious credentials</a>{{end}}</section>{{end}}</section></div>
 <p id="copy-status" role="status" aria-live="polite" class="copy-status"></p><form method="post" action="/browse/auth/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">Sign out</button></form></main></body></html>`))
 
 func (h *Handler) renderProfile(w http.ResponseWriter, r *http.Request, p identity.AccountProfile, status int, message string) {
@@ -79,10 +81,11 @@ func (h *Handler) renderProfile(w http.ResponseWriter, r *http.Request, p identi
 	_ = profileScreen.Execute(w, struct {
 		Account     identity.AccountProfile
 		CSRF, Error string
+		Origin      string
 		Connections []connection
 		Admin       bool
 		Music       bool
-	}{p, nonce, message, h.connections(), h.admin != nil && p.Role == identity.RoleAdmin, h.music != nil})
+	}{p, nonce, message, h.origin, h.connections(), h.admin != nil && p.Role == identity.RoleAdmin, h.music != nil})
 }
 
 func (h *Handler) serveProfile(w http.ResponseWriter, r *http.Request) {

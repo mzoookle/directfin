@@ -46,7 +46,7 @@ func openIdentity(c config.Config) (identity.Store, error) {
 	return db, nil
 }
 
-func buildMultiuserAdapters(c config.Config, lib *library.Store, service *identity.Service) (*multiuserAdapters, error) {
+func buildMultiuserAdapters(c config.Config, lib *library.Store, service *identity.Service, invWeb ...invidiousWebConfig) (*multiuserAdapters, error) {
 	if !c.Multiuser || service == nil || lib == nil {
 		return nil, errors.New("multiuser adapters require an identity service and library")
 	}
@@ -63,6 +63,9 @@ func buildMultiuserAdapters(c config.Config, lib *library.Store, service *identi
 			return nil, errors.New("could not initialize multiuser music credentials")
 		}
 		remote = subsonic.NewRemoteMusic(c.InvidiousOrigin, c.RemoteMusicMode, c.YTMusicOrigin)
+		if len(invWeb) > 0 {
+			remote = remote.WithCatalogProvider(invWeb[0].catalog)
+		}
 		if c.InvidiousOrigin != "" && remote == nil {
 			return nil, errors.New("could not initialize remote music provider")
 		}
@@ -115,6 +118,11 @@ func buildMultiuserAdapters(c config.Config, lib *library.Store, service *identi
 		}
 		if err := h.EnableProfile(c.Jellyfin, c.Emby); err != nil {
 			return nil, err
+		}
+		if len(invWeb) > 0 && invWeb[0].credentials != nil {
+			if err := h.EnableInvidious(invWeb[0].credentials, invWeb[0].origin); err != nil {
+				return nil, err
+			}
 		}
 		if err := h.EnableAdmin(); err != nil {
 			return nil, err

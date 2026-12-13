@@ -2,7 +2,9 @@
 
 Directfin is a small self-hosted, read-only media server, intended for trusted storage and authenticated clients on a private network or behind a correctly configured TLS reverse proxy. It is not a hardened multi-tenant hosting service. See the [source and security review](docs/security-audit.md) for the current review scope, fixes and release gates.
 
-For v1.3.0 multiuser deployments, also follow the [multiuser security and operations guide](docs/multiuser.md). The v0.9.1 source review is historical, not an audit of the new identity implementation.
+For multiuser deployments, also follow the [multiuser security and operations guide](docs/multiuser.md). For the optional Invidious-compatible listener, read the [Invidious security review](docs/invidious-security.md) and [production deployment guide](docs/invidious-deployment.md). The v0.9.1 source review is historical, not an audit of the identity or Invidious implementation.
+
+Use dedicated per-account Invidious keys and HTTPS; never expose preview mode or the insecure HTTP development override publicly. Treat SID cookies and `df`/`dfl` playback grants as credentials, redact full URLs, query strings and headers from logs, and disable proxy caching of authenticated responses. Keep the upstream Invidious and catalog services private and trusted. Invidious account data is stored in the identity database; protect backups and review revocation after restoring them. The adapter is a limited compatibility implementation, not a full Invidious server.
 
 ## Deployment checklist
 

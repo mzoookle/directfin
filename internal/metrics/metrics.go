@@ -35,6 +35,9 @@ type Monitor struct {
 	Draining                                                                                 atomic.Bool
 	Requests, Bytes, Active, Streams, Failures, ScanSuccess, ScanErrors, LastScan, ScanNanos atomic.Int64
 	MetricsToken                                                                             string
+
+	// ExtraMetrics is configured at startup; the protected scrape endpoint is its only caller.
+	ExtraMetrics func(io.Writer)
 }
 type observedWriter struct {
 	http.ResponseWriter
@@ -223,6 +226,9 @@ func (s *Monitor) metrics(w http.ResponseWriter) {
 		fmt.Fprintf(w, "directfin_library_ready{library=%q} %d\n", v.name, n)
 	}
 	runtimeStats(w)
+	if s.ExtraMetrics != nil {
+		s.ExtraMetrics(w)
+	}
 
 }
 

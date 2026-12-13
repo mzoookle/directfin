@@ -2,7 +2,7 @@
 
 Directfin serves original local media files on Linux (AMD64 or ARM64). It does not transcode, remux or include the official Jellyfin/Emby/Plex web interfaces. Optional hybrid music adds on-demand remote metadata and audio, without changing local playback. See the [client compatibility table](../README.md#client-compatibility--read-before-connecting) before choosing an adapter.
 
-For v1.3.0 individual accounts, choose the [multiuser guide](multiuser.md) and its separate Compose/Incus examples. The commands below are for the default single-user mode unless explicitly noted.
+For individual accounts, choose the [multiuser guide](multiuser.md) and its separate Compose/Incus examples. For the optional Videre/Invidious API, follow the [Invidious deployment guide](invidious-deployment.md). The commands below are for the default single-user mode unless explicitly noted.
 
 ## Docker Compose (recommended)
 

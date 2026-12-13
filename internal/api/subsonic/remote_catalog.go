@@ -2,6 +2,7 @@ package subsonic
 
 import (
 	"context"
+	"directfin/internal/musiccatalog"
 	"log/slog"
 	"net/url"
 	"sync"
@@ -103,14 +104,14 @@ func (c *musicCatalog) lookup(id string) (catalogSong, bool) {
 func (p *RemoteMusic) catalogSearch(ctx context.Context, query string) []remoteVideo {
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
-	u := *p.catalog.origin
-	u.Path = "/v1/search"
-	u.RawPath = ""
-	u.RawQuery = url.Values{"q": {query}, "limit": {"30"}}.Encode()
+	u, err := musiccatalog.Endpoint(p.catalog.origin, "/v1/search", url.Values{"q": {query}, "limit": {"30"}})
+	if err != nil {
+		return nil
+	}
 	var response struct {
 		Songs []catalogSong `json:"songs"`
 	}
-	if p.json(ctx, &u, &response) != nil {
+	if p.json(ctx, u, &response) != nil {
 		return nil
 	}
 	results := make([]remoteVideo, 0, remoteResultLimit)

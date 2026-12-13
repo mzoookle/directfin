@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.4.0 — Invidious and Videre integration
+
+- Optional dedicated Invidious-compatible listener for Videre, with per-account API keys, bounded upstream access and encrypted playback grants.
+- Unified local and remote music search, artist/album discovery, album reconciliation, radio and direct lossless playback; optional shared YouTube Music catalog cache.
+- Cookie sign-in, persistent watched IDs, subscriptions, on-demand feeds and private mixed-source server playlists with pagination and management APIs.
+- Identity schema v11 for bbolt and PostgreSQL; automatic migration from v7 even when the listener is disabled. Back up before upgrading.
+- Administrator creation of local member accounts, Invidious request and limiter metrics, production deployment guidance and a separate Grafana dashboard.
+- Native Videre Likes and bookmarks remain device-local; no full Invidious replacement, transcoding, live/HLS or cross-protocol watch-state synchronization.
+- See [v1.4.0 release notes](docs/releases/v1.4.0.md) and [Invidious deployment](docs/invidious-deployment.md).
+
 ## v1.3.0 — Multiuser authentication
 
 - Opt-in bbolt or PostgreSQL identity storage (schema v7), individual accounts, revocable protocol sessions and optional OIDC/Keycloak login.
