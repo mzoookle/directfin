@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 )
@@ -18,6 +19,7 @@ type youtubeView struct {
 	view
 	Videos                                                          []invidious.WebVideo
 	Watch                                                           *invidious.WebPlayable
+	SponsorBlockEnabled                                             bool
 	HistoryEnabled, HistoryPage                                     bool
 	SubscriptionsEnabled, SubscriptionsPage, LatestPage, Subscribed bool
 	Subscriptions                                                   []invidiousaccount.Subscription
@@ -33,6 +35,11 @@ func EnableYoutube(h http.Handler, a *invidious.Adapter) error {
 	if !ok || a == nil || b.youtube != nil {
 		return errors.New("YouTube Web requires a multiuser browser and Invidious adapter")
 	}
+	sb, err := newSponsorBlock(os.Getenv(sponsorBlockEnv))
+	if err != nil {
+		return err
+	}
+	b.sponsorBlock = sb
 	b.youtube = a
 	return nil
 }
@@ -68,7 +75,15 @@ func (b *multiuserBrowser) serveYoutube(w http.ResponseWriter, r *http.Request, 
 		http.Error(w, "Invalid parameters", 400)
 		return
 	}
-	if r.URL.Path == youtubeRoot+"dash.js" || r.URL.Path == youtubeRoot+"player.js" || r.URL.Path == youtubeRoot+"player.css" || r.URL.Path == youtubeRoot+"history.js" {
+	if r.URL.Path == youtubeRoot+"sponsorblock" {
+		b.serveYoutubeSponsorBlock(w, r, q)
+		return
+	}
+	if r.URL.Path == youtubeRoot+"captions" {
+		b.serveYoutubeCaptions(w, r, q)
+		return
+	}
+	if r.URL.Path == youtubeRoot+"sponsorblock.js" || r.URL.Path == youtubeRoot+"captions.js" || r.URL.Path == youtubeRoot+"dash.js" || r.URL.Path == youtubeRoot+"player.js" || r.URL.Path == youtubeRoot+"player.css" || r.URL.Path == youtubeRoot+"history.js" {
 		if len(q) != 0 {
 			http.Error(w, "Invalid parameters", 400)
 			return
@@ -214,6 +229,7 @@ func (b *multiuserBrowser) serveYoutube(w http.ResponseWriter, r *http.Request, 
 			}
 		} else {
 			v.Watch = &watch
+			v.SponsorBlockEnabled = b.sponsorBlock != nil
 			if v.PlaylistsEnabled {
 				rows, err := b.auth.YoutubePlaylists(r, invidiousaccount.PlaylistChange{Op: "list"})
 				if err != nil {

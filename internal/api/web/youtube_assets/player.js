@@ -41,7 +41,7 @@
         // If fullscreen is blocked, restore the browser's original control.
         if (video.controlsList) video.controlsList.remove("nofullscreen");
         fullscreen.hidden = true;
-        report("Player fullscreen is unavailable. Use the native video controls if supported.");
+        if (status) status.textContent = "Player fullscreen is unavailable. Use the native video controls if supported.";
       }
     });
   }
@@ -58,7 +58,8 @@
           video.seeking || settings.open) return;
       idleTimer = setTimeout(() => {
         if (document.fullscreenElement === frame && !video.paused && !video.ended &&
-            !video.seeking && !settings.open && !tools?.querySelector(":focus-visible")) {
+            !video.seeking && !settings.open && !frame.classList.contains("youtube-seek-active") &&
+            !tools?.querySelector(":focus-visible") && !frame.querySelector(".youtube-sponsor-controls :focus-visible")) {
           frame.classList.add("youtube-tools-idle");
         }
       }, idleDelay);
@@ -78,6 +79,8 @@
     window.addEventListener("pagehide", () => clearTimeout(idleTimer));
     window.addEventListener("pageshow", scheduleHide);
   }
+  // Progressive-only pages share the frame controls but not dash.js.
+  if (!video.dataset.manifest || !quality || !codec || !status) return;
   let player = null;
   let tracks = [];
   let stopped = false;

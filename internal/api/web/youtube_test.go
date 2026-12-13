@@ -87,8 +87,8 @@ func TestYoutubeWatchTemplate(t *testing.T) {
 		t.Fatal(err)
 	}
 	html := out.String()
-	if strings.Contains(html, `id="youtube-settings"`) || strings.Contains(html, `/browse/youtube/player.css`) {
-		t.Fatal("progressive-only watch page must retain native controls")
+	if !strings.Contains(html, `id="youtube-settings"`) || !strings.Contains(html, `/browse/youtube/player.css`) || strings.Contains(html, `id="youtube-quality"`) || strings.Contains(html, `/browse/youtube/dash.js`) {
+		t.Fatal("progressive watch page must show captions settings without adaptive controls")
 	}
 	if !strings.Contains(html, `src="/browse/youtube/stream?df=opaque-token"`) || !strings.Contains(html, `<video controls playsinline`) || strings.Contains(html, "<script>bad</script>") {
 		t.Fatal("unexpected watch page")

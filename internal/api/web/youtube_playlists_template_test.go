@@ -44,6 +44,14 @@ func TestYoutubePlaylistsTemplate(t *testing.T) {
 	if !strings.Contains(s, `name="video" value="abcdefghijk"`) || !strings.Contains(s, `<option value="`+id+`">`) {
 		t.Fatal("missing watch playlist control")
 	}
+	v.SubscriptionsEnabled = true
+	v.Watch.ChannelID = "UCabcdefghijklmnopqrstuv"
+	s = render()
+	_, row, ok := strings.Cut(s, `class="actions youtube-watch-actions">`)
+	row, _, closed := strings.Cut(row, `</div>`)
+	if !ok || !closed || !strings.Contains(row, `action="/browse/youtube/subscriptions"`) || !strings.Contains(row, `action="/browse/youtube/playlists"`) || strings.Count(row, `name="csrf"`) != 2 {
+		t.Fatal("watch actions must share one row with independent forms")
+	}
 	v.PlaylistsEnabled = false
 	s = render()
 	if strings.Contains(s, `action="/browse/youtube/playlists"`) || strings.Contains(s, `href="/browse/youtube/?playlists=1"`) {

@@ -15,14 +15,15 @@ import (
 // multiuserBrowser is a separate entry point, not a modification of legacy
 // shared credentials. Only this wrapper creates session-authenticated adapters.
 type multiuserBrowser struct {
-	store      *library.Store
-	auth       *webauth.Handler
-	music      bool
-	remote     *subsonic.RemoteMusic
-	videoViews library.VideoViewCache
-	castGrants *identity.CastGrants
-	castBase   string
-	youtube    *invidious.Adapter
+	store        *library.Store
+	auth         *webauth.Handler
+	music        bool
+	remote       *subsonic.RemoteMusic
+	videoViews   library.VideoViewCache
+	castGrants   *identity.CastGrants
+	castBase     string
+	youtube      *invidious.Adapter
+	sponsorBlock *sponsorBlockClient
 }
 
 func NewMultiuserBrowser(store *library.Store, auth *webauth.Handler) (http.Handler, error) {
