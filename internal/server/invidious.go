@@ -53,4 +53,5 @@ type invidiousWebConfig struct {
 	credentials *identity.InvidiousCredentials
 	origin      string
 	catalog     *musiccatalog.Provider
+	youtube     *invidious.Adapter
 }

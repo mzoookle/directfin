@@ -1,6 +1,7 @@
 package web
 
 import (
+	"directfin/internal/api/invidious"
 	"directfin/internal/api/subsonic"
 	"directfin/internal/api/webauth"
 	"directfin/internal/identity"
@@ -21,6 +22,7 @@ type multiuserBrowser struct {
 	videoViews library.VideoViewCache
 	castGrants *identity.CastGrants
 	castBase   string
+	youtube    *invidious.Adapter
 }
 
 func NewMultiuserBrowser(store *library.Store, auth *webauth.Handler) (http.Handler, error) {
@@ -64,8 +66,9 @@ func (b *multiuserBrowser) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	musicRoute := b.music && (p == "/browse/music" || strings.HasPrefix(p, "/browse/audio/") || strings.HasPrefix(p, "/browse/music-art/"))
 	castPage := b.castGrants != nil && p == "/browse/cast"
-	page := castPage || p == "/browse" || p == "/browse/" || (musicRoute && p == "/browse/music" && r.URL.Query().Get("kind") != "lyrics")
-	if !page && !musicRoute && !strings.HasPrefix(p, "/browse/art/") && !strings.HasPrefix(p, "/browse/media/") {
+	youtubeRoute := b.youtube != nil && strings.HasPrefix(p, youtubeRoot)
+	page := castPage || p == "/browse" || p == "/browse/" || (youtubeRoute && p == youtubeRoot) || (musicRoute && p == "/browse/music" && r.URL.Query().Get("kind") != "lyrics")
+	if !page && !musicRoute && !youtubeRoute && !strings.HasPrefix(p, "/browse/art/") && !strings.HasPrefix(p, "/browse/media/") {
 		http.NotFound(w, r)
 		return
 	}
@@ -121,6 +124,40 @@ func (b *multiuserBrowser) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	youtubeAllowed := false
+	if b.youtube != nil && (page || youtubeRoute) {
+		if youtubeRoute {
+			if !b.youtubeRecheck(w, r) {
+				return
+			}
+			nav := view{}
+			if p == youtubeRoot && r.Method == http.MethodGet {
+				// Use the same permission-filtered library and account menu as other pages.
+				filtered, remote, music := b.permissionView(mask)
+				csrf, err := b.auth.LibraryFormToken(w, r)
+				if err != nil {
+					http.Error(w, "Account menu unavailable", 503)
+					return
+				}
+				if csrf != "" {
+					w.Header().Set("Referrer-Policy", "same-origin")
+				}
+				nav = view{AccountUser: principal.Username, Title: "YouTube", Music: music,
+					RemoteMusic: remote != nil, Cast: b.castGrants != nil, SearchAction: youtubeRoot}
+				a := &Adapter{Youtube: true, accountCSRF: csrf, accountAdmin: principal.Role == identity.RoleAdmin}
+				x := filtered.Load()
+				if x == nil {
+					x = &library.Index{}
+				}
+				a.decorateView(x, &nav, "")
+				nav.Active = "youtube"
+			}
+			b.serveYoutube(w, r, nav)
+			return
+		}
+		// Fail closed for the optional navigation link without breaking existing pages.
+		youtubeAllowed, _ = b.auth.YoutubeAccess(r)
+	}
 	// No legacy credentials or public artwork are copied. Every request
 	// (including a seek) must resolve the browser session again. Do not pass
 	// incoming account headers into the library/provider dispatcher.
@@ -155,7 +192,7 @@ func (b *multiuserBrowser) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	(&Adapter{Store: view, sessionUser: principal.Username, accountCSRF: csrf, accountAdmin: principal.Role == identity.RoleAdmin, Music: music, Remote: remote, Cast: b.castGrants != nil && page, CastBase: b.castBase}).ServeHTTP(privateBrowserWriter{w}, clean)
+	(&Adapter{Store: view, sessionUser: principal.Username, accountCSRF: csrf, accountAdmin: principal.Role == identity.RoleAdmin, Music: music, Youtube: youtubeAllowed, Remote: remote, Cast: b.castGrants != nil && page, CastBase: b.castBase}).ServeHTTP(privateBrowserWriter{w}, clean)
 }
 
 // Media helpers may replace Cache-Control for artwork. Force no-store at the
