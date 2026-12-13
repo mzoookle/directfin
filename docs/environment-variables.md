@@ -64,6 +64,8 @@ Jellyfin, Emby, Plex, DLNA and Web require video indexing. Keep both movie and T
 | `DIRECTFIN_API_DLNA` | `false` | Enables LAN-only UPnP AV/DLNA. | Boolean. Single-user only. Requires advertised IPv4 HTTP origin and trusted IPv4 CIDRs. No user authentication. |
 | `DIRECTFIN_API_CAST` | `false` | Enables the optional Google Cast sender/controller and receiver media paths. | Boolean. Requires Web and `DIRECTFIN_CAST_MEDIA_BASE_URL`. Receiver must support the original media format. |
 | `DIRECTFIN_API_INVIDIOUS` | `false` | Enables a separate Invidious-compatible listener for Videre and other compatible clients. | Boolean; unset/empty disables it. Requires a trusted Invidious origin and either preview or multiuser authentication. See [Invidious and Videre](#invidious-and-videre). |
+| `DIRECTFIN_API_YOUTUBE_WEB` | `false` | Enables a separate Invidious-compatible listener for the YouTube in Web UI. | Boolean; unset/empty disables it. Requires a trusted Invidious origin and either preview or multiuser authentication. |
+
 
 API switches select server implementations, not full protocol compatibility. No setting enables FFmpeg, transcoding, remuxing, full official media-server frontends, or STRM support.
 
