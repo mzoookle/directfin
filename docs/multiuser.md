@@ -1,4 +1,4 @@
-# Multiuser deployment and operations (v1.3.0)
+# Multiuser deployment and operations (v1.4.0)
 
 Multiuser is opt-in. Single-user remains the default and does not open an identity database. This guide is the current deployment reference; earlier `multiuser-*`, `oidc-*` and `web-auth-development.md` phase notes describe historical implementation stages, not supported deployment combinations. See [configuration](configuration.md) for common options and [security](../SECURITY.md) for the trust model.
 
@@ -6,7 +6,7 @@ Multiuser is opt-in. Single-user remains the default and does not open an identi
 
 | Capability | Single-user (default) | Multiuser |
 |---|---|---|
-| Identity storage | None | bbolt or PostgreSQL (schema 7) |
+| Identity storage | None | bbolt or PostgreSQL (schema 11) |
 | Credentials | Shared | Individual accounts and protocol credentials |
 | Jellyfin / Emby | Yes | Yes |
 | Subsonic / OpenSubsonic | Yes | Yes, requires Web for credential management |
@@ -22,7 +22,7 @@ DLNA is deliberately not an account-aware protocol here. If you need it, run a s
 
 ## Install with Compose
 
-Obtain the example files from the matching source release. The examples select v1.3.0; before that release is published, set `DIRECTFIN_IMAGE` (and optional `DIRECTFIN_YTMUSIC_IMAGE`) to an actually published RC or a locally built image. Do not change production to an unvalidated tag.
+Obtain the example files from the matching source release. The examples select v1.4.0; before that release is published, set `DIRECTFIN_IMAGE` (and optional `DIRECTFIN_YTMUSIC_IMAGE`) to an actually published RC or a locally built image. Do not change production to an unvalidated tag.
 
 ```sh
 umask 077
@@ -235,8 +235,8 @@ At least one of Jellyfin, Emby or Web must be enabled. Multiuser Subsonic requir
 
 ## Backup, restore and upgrade
 
-Identity is durable data, not the optional metadata cache. Back up the identity database, corresponding release/configuration, stable signing secret, independent Subsonic encryption key, OIDC client settings and any private CA trust configuration. Store encrypted backups with restricted access, separately from media. Keep password hashes, session digests, encrypted music records and API key digests private. The encryption key is necessary to decrypt stored app passwords; losing it makes the encrypted app passwords unusable. Restore the matching key if available; otherwise plan an operator-assisted credential reset and regeneration with a new key. Do not rotate it as a routine signing-secret rotation. Changing the signing secret invalidates signed grants but does not itself revoke database-backed media/browser sessions; use account/session revocation as needed.
-
+Identity is durable data, not the optional metadata cache. Back up the identity database, corresponding release/configuration, stable signing secret, independent Subsonic encryption key, OIDC client settings, the independent Invidious grant secret (when enabled) and any private CA trust configuration. Invidious history, subscriptions and playlists are durable identity data too. See [Invidious deployment](invidious-deployment.md#backup-upgrade-and-rollback) for feature-specific backup and revocation guidance. Store encrypted backups with restricted access, separately from media. Keep password hashes, session digests, encrypted music records and API key digests private. The encryption key is necessary to decrypt stored app passwords; losing it makes the encrypted app passwords unusable. Restore the matching key if available; otherwise plan an operator-assisted credential reset and regeneration with a new key. Do not rotate it as a routine signing-secret rotation. Changing the signing secret invalidates signed grants but does not itself revoke database-backed media/browser sessions; use account/session revocation as needed.
+ 
 ### bbolt backup
 
 Stop the service before copying the database, and keep the backup outside all library roots. With rootful Docker and the example host mount (adjust paths and access for your deployment):
@@ -260,16 +260,16 @@ pg_dump -Fc -d directfin -f directfin-pre-upgrade.dump
 pg_restore --list directfin-pre-upgrade.dump
 ```
 
-Restore into a new, empty dedicated database owned by the service role, using trusted operator access. For example `pg_restore --no-owner --no-privileges --exit-on-error -d directfin_restore directfin-pre-upgrade.dump` as the intended owner. Test the restored database with the corresponding image and keys before changing the production DSN. Protect dumps as credentials. Confirm schema version with `SELECT version FROM directfin_identity_schema;` (expected 7 for this release).
-
-A restored database can revive sessions or music credentials that were valid when the backup was taken. Restrict network access during restoration, review disabled accounts/roles/permissions and revoke or rotate affected credentials before admitting clients. Rotating only the signing key does not revoke database sessions. Do not run tests against the live identity database.
+Restore into a new, empty dedicated database owned by the service role, using trusted operator access. For example `pg_restore --no-owner --no-privileges --exit-on-error -d directfin_restore directfin-pre-upgrade.dump` as the intended owner. Test the restored database with the corresponding image and keys before changing the production DSN. Protect dumps as credentials. Confirm schema version with `SELECT version FROM directfin_identity_schema;` (expected 11 for this release).
+ 
+A restored database can revive sessions or music/Invidious credentials that were valid when the backup was taken. Restrict network access during restoration, review disabled accounts/roles/permissions and revoke or rotate affected credentials before admitting clients. Rotating only the signing key does not revoke database sessions. Do not run tests against the live identity database.
 
 ### Upgrade and rollback
 
 1. Save the old image reference, private environment and mount configuration; stop the service and take a consistent identity backup if already using multiuser.
-2. For a normal v1.2 single-user upgrade, leave multiuser disabled. No identity migration is needed. To switch to multiuser, use the new examples, disable the four incompatible flags, initialize accounts (or SSO provisioning) and reconnect clients. Shared credentials/tokens are not imported as accounts. Libraries are rescanned from the same read-only media paths.
-3. For an earlier multiuser development build, the v1.3.0 binary migrates supported identity schema versions 1–6 to 7 on startup, retaining accounts/links and supported records. Back up first; never manually edit the schema marker. Verify logins, role/policy, music credentials, playback and Cast after upgrading.
-4. Use an exact published version (or RC under test), pull and recreate. Review health, readiness, metrics and sanitized logs. For rollback, stop the new process and restore the old image, old configuration and matching pre-upgrade identity backup. Older binaries may reject schema 7; do not point them at a migrated database. A rollback to single-user mode removes individual access control; only do so in a restricted environment after deliberately re-evaluating who can reach the shared library.
+2. For a single-user upgrade, leave multiuser disabled. No identity migration is needed. To switch to multiuser, use the new examples, disable the four incompatible flags, initialize accounts (or SSO provisioning) and reconnect clients. Shared credentials/tokens are not imported as accounts. Libraries are rescanned from the same read-only media paths.
+3. For v1.3.0 multiuser installations (schema 7), v1.4.0 migrates the identity database to schema 11 on startup, even if Invidious is disabled. Supported earlier schemas 1–10 also migrate to 11. Rehearse the direct upgrade using a restored copy for each backend in use. Back up first; never manually edit the schema marker. Verify logins, role/policy, music credentials, playback, Cast and any enabled Invidious accounts after upgrading.
+4. Use an exact published version (or RC under test), pull and recreate. Review health, readiness, metrics and sanitized logs. For rollback, stop the new process and restore the old image, old configuration and matching pre-upgrade identity backup. Older binaries reject schema 11; do not point them at a migrated database. A rollback to single-user mode removes individual access control; only do so in a restricted environment after deliberately re-evaluating who can reach the shared library.
 
 ## Security and troubleshooting
 

@@ -2,7 +2,7 @@
 # docker compose --env-file .env.multiuser -f compose.multiuser-postgres.example.yaml up -d
 services:
   directfin:
-    image: ${DIRECTFIN_IMAGE:-ghcr.io/mzoookle/directfin:1.3.0}
+    image: ${DIRECTFIN_IMAGE:-ghcr.io/mzoookle/directfin:1.4.0}
     restart: unless-stopped
     env_file: .env.multiuser
     environment:

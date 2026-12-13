@@ -3,9 +3,9 @@
 Directfin exposes an optional, dedicated Invidious-compatible API for independent
 clients such as Videre. It is not a full Invidious server or upstream account
 proxy. Existing Jellyfin, Emby, OpenSubsonic and Web functionality is independent.
-Use a build containing this integration; the stable image in older examples may
-not include it. Choose an exact release or tested local candidate, never an
-assumed future image tag.
+This integration is introduced in v1.4.0. Use the exact published release once
+available, or a tested local candidate until then. Older stable releases do not
+include the dedicated listener.
 
 ## Architecture and requirements
 

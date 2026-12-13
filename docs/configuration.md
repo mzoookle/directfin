@@ -1,10 +1,12 @@
 # Configuration and deployment
-
+dependencies, restrictions and deployment examples.
 Directfin runs as one read-only local media process on Linux. Use a supported Go toolchain for source builds; the Containerfile uses Go 1.27. See the [security policy](../SECURITY.md) before exposing any service. Use `.env.example` as a template, not as a source of real secrets. Set a unique password and generate secrets independently with `openssl rand -hex 32`.
 
-The original settings below apply to single-user mode unless noted. For multiuser-only environment variables, example files and deployment rules see the [multiuser guide](multiuser.md#configuration-reference). Multiuser mode is off by default.
+The original settings below apply to single-user mode unless noted. For multiuser-only environment variables, example files and deployment rules see the [multiuser guide](multiuser.md#configuration-reference). Multiuser mode is off by default. For the optional dedicated Invidious-compatible listener, see its [configuration reference](invidious-deployment.md#configuration).
 
 ## Environment variables
+
+- [Environment variable reference](docs/environment-variables.md) — complete configuration options, defaults, 
 
 | Variable | Default | Purpose |
 |---|---|---|
