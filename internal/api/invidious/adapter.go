@@ -33,6 +33,8 @@ type Config struct {
 	CatalogProvider   *musiccatalog.Provider
 	LocalMusicEnabled bool
 	HistoryEnabled    bool
+
+	CORSAllowedOrigins string
 }
 
 // Load is opt-in and independent of the OpenSubsonic remote music feature.
@@ -69,6 +71,7 @@ func Load(getenv func(string) string) (Config, bool, error) {
 	c.CatalogURL = getenv("DIRECTFIN_YTMUSIC_API_URL")
 	c.PublicURL = getenv("DIRECTFIN_INVIDIOUS_PUBLIC_URL")
 	c.UpstreamPublicURL = getenv("DIRECTFIN_INVIDIOUS_UPSTREAM_PUBLIC_URL")
+	c.CORSAllowedOrigins = getenv("DIRECTFIN_INVIDIOUS_CORS_ALLOWED_ORIGINS")
 	if c.Listen == "" {
 		c.Listen = "127.0.0.1:8098"
 	}
@@ -80,6 +83,7 @@ func Load(getenv func(string) string) (Config, bool, error) {
 
 type Adapter struct {
 	sponsorBlock  *adapterSponsorBlock
+	corsOrigins   map[string]struct{}
 	metrics       adapterMetrics
 	catalog       *musicCatalog
 	local         *localMusic
@@ -130,6 +134,10 @@ func newAdapter(c Config, auth Authorizer) (*Adapter, error) {
 	transport.MaxIdleConnsPerHost = 8
 	transport.MaxConnsPerHost = 8
 	a := &Adapter{auth: auth, authSlots: make(chan struct{}, 16), origin: u, key: sha256.Sum256([]byte(c.Key)), client: &http.Client{Transport: transport, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, slots: make(chan struct{}, 8)}
+	a.corsOrigins, err = parseMetadataCORSOrigins(c.CORSAllowedOrigins)
+	if err != nil {
+		return nil, err
+	}
 	if a.catalog, err = newMusicCatalog(c.CatalogURL); err != nil {
 		return nil, err
 	}
@@ -158,6 +166,9 @@ func (a *Adapter) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if a.handleMetadataCORS(w, r) {
+		return
+	}
 	if r.URL.Path == "/videoplayback" {
 		// Bound and validate before decoding query parameters, even without a key.
 		if len(r.URL.RawQuery) > 17000 {
