@@ -101,10 +101,36 @@ func webPlaylistContract(t *testing.T, open func() (Store, error)) {
 	if rows := api(get); len(rows[0].Entries) != 1 || rows[0].Entries[0] != local {
 		t.Fatal("local entry lost", rows)
 	}
+	watchGet := invidiousaccount.PlaylistChange{Op: "get", WatchLater: true}
+	watchAdd := invidiousaccount.PlaylistChange{Op: "add", WatchLater: true, Entry: remote, Updated: 5}
+	if _, err = c.WebPlaylists(ctx, token, watchAdd); err != nil {
+		t.Fatal("web Watch Later save", err)
+	}
+	if rows := api(watchGet); len(rows) != 1 || len(rows[0].Entries) != 1 || rows[0].Entries[0] != remote {
+		t.Fatal("native cannot see Web Watch Later", rows)
+	}
+	if rows, e := c.WebPlaylists(ctx, other, watchGet); e != nil || len(rows) != 1 || len(rows[0].Entries) != 0 {
+		t.Fatal("cross-account Watch Later", rows, e)
+	}
+	watchRemove := invidiousaccount.PlaylistChange{Op: "remove", WatchLater: true, VideoID: remote.VideoID, Updated: 6}
+	api(watchRemove)
+	if rows, e := c.WebPlaylists(ctx, token, watchGet); e != nil || len(rows) != 1 || len(rows[0].Entries) != 0 {
+		t.Fatal("Web cannot see native removal", rows, e)
+	}
+	api(watchAdd)
+	if _, err = c.WebPlaylists(ctx, token, watchRemove); err != nil {
+		t.Fatal("web Watch Later removal", err)
+	}
+	if rows := api(watchGet); len(rows) != 1 || len(rows[0].Entries) != 0 {
+		t.Fatal("native cannot see Web removal", rows)
+	}
 	if err = svc.Logout(ctx, "web", token); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = c.WebPlaylists(ctx, token, get); !errors.Is(err, ErrUnauthorized) {
 		t.Fatal("revoked session", err)
+	}
+	if _, err = c.WebPlaylists(ctx, token, watchAdd); !errors.Is(err, ErrUnauthorized) {
+		t.Fatal("revoked Watch Later mutation", err)
 	}
 }
