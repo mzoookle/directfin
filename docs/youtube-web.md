@@ -60,10 +60,11 @@ subsequent media requests; already-open streams may continue after revocation.
 - The gear menu includes quality, codec, captions, and optional SponsorBlock.
   Fullscreen controls hide during inactivity. Native controls are a fallback
   where custom controls are unavailable.
-- History records watched video IDs, not resume positions. Subscriptions and
-  private playlists share the existing account store; refresh clients to see
+- History records watched video IDs and compatible clients share remote-video
+  resume positions. Subscriptions, private playlists and the dedicated Watch
+  Later collection share the existing account store; refresh clients to see
   changes. Feeds are bounded and can be partial. Local-music records are not
-  exposed in the YouTube Web views. Mixed playlist deletion is protected.
+  exposed in the YouTube Web views. Mixed playlist deletion and remote-only native reorder operations are protected.
 - Captions support available languages and Companion recovery. Upstream styles
   and positions are not preserved. SponsorBlock preferences are browser-local,
   not account-synced; default auto-skip categories are Sponsor, Self-promotion,
@@ -78,14 +79,15 @@ subsequent media requests; already-open streams may continue after revocation.
 [Playback](youtube-web-playback.md) · [DASH](youtube-web-dash.md) ·
 [History](youtube-web-history.md) · [Subscriptions](youtube-web-subscriptions.md) ·
 [Playlists](youtube-web-playlists.md) · [Captions](youtube-web-captions.md) ·
-[SponsorBlock](youtube-web-sponsorblock.md) · [Cast](youtube-web-cast.md).
+[SponsorBlock](youtube-web-sponsorblock.md) · [Cast](youtube-web-cast.md) ·
+[Resume](youtube-web-progress.md) · [Watch Later](youtube-web-watch-later.md).
 These development-phase notes describe individual increments; this overview
 and the release notes supersede earlier statements of planned features.
 
 ## Validate before production
 
-Run Go tests, race detector, vet, SponsorBlock JavaScript tests and CI/security
-checks. Exercise anonymous/denied access, cross-account token substitution,
+Run Go tests, race detector, vet, the SponsorBlock, resume and Watch Later JavaScript tests,
+and CI/security checks. Exercise anonymous/denied access, cross-account token substitution,
 CSRF, revocation, upstream failure, DASH/MP4 seeking, captions, shared account
 state and physical Cast playback. Inspect browser and receiver traffic to
 confirm private upstream URLs are not contacted directly. See

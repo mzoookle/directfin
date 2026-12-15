@@ -28,6 +28,8 @@ jobs:
       - run: go vet ./...
       - run: node --test tests/*.test.cjs
       - run: node scripts/test-youtube-sponsorblock.cjs
+      - run: node scripts/test-youtube-web-progress.cjs
+      - run: node scripts/test-youtube-watch-later.cjs
       - name: Verify vendored DASH assets
         run: |
           test -s internal/api/web/youtube_assets/dash.all.min.js

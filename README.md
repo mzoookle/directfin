@@ -41,7 +41,7 @@ The following are approved **design concept boards**, not screenshots of the shi
 | Videre (mobile/TV, Invidious adapter) | Local/remote music, remote videos, history, subscriptions, feeds and private server playlists validated; native Music Likes remain device-local. |
 | Jellyfin Android TV, other independent clients | Not yet validated. |
 
-No server-side transcoding or remuxing is available. Playback depends on the player's native media-format and codec support. Persistent watched IDs, subscriptions and private playlists are shared by the optional Invidious account API and YouTube Web; the other media adapters do not gain this state. Playback resume positions and persistent queues are not implemented. Optional catalog-based song radio is available; remote results are not in the scanned library. Report the client/version and sanitized request logs when encountering errors.
+No server-side transcoding or remuxing is available. Playback depends on the player's native media-format and codec support. Persistent watched IDs, remote-video resume positions, subscriptions, private playlists and Watch Later are shared by the optional Invidious account API and YouTube Web; the other media adapters do not gain this state. Resume positions require a compatible client; persistent playback queues are not implemented. Optional catalog-based song radio is available; remote results are not in the scanned library. Report the client/version and sanitized request logs when encountering errors.
 
 ## Videre / Invidious compatibility
 
@@ -49,7 +49,7 @@ Use the [production Invidious guide](docs/invidious-deployment.md) for configura
 
 ## Native YouTube Web
 
-Optional, disabled by default. Enable the multiuser Web and Invidious adapters to use search, adaptive video, history, subscriptions, playlists, captions, SponsorBlock and progressive Chromecast through the Directfin browser. See [YouTube Web deployment](docs/youtube-web.md). No API key is required for the Web session; Videre continues to use its existing credentials. ARVIO's dedicated YouTube integration is not included in this release.
+Optional, disabled by default. Enable the multiuser Web and Invidious adapters to use search, adaptive video, history, synchronized resume, subscriptions, playlists, Watch Later, captions, SponsorBlock and progressive Chromecast through the Directfin browser. See [YouTube Web deployment](docs/youtube-web.md). No API key is required for the Web session; Videre continues to use its existing credentials. Compatible ARVIO Android clients can use the authenticated Invidious-compatible API, including shared resume, Watch Later and SponsorBlock. ARVIO Web integration is developed separately; cross-origin browser account access is not part of this release. See [resume](docs/invidious-resume-api.md), [Watch Later](docs/youtube-watch-later.md) and [SponsorBlock API](docs/youtube-sponsorblock-api.md).
 
 ## Install
 

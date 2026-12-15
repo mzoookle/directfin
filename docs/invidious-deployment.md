@@ -268,7 +268,7 @@ and [dashboard](directfin-invidious-grafana.json) for busy/partial feed rates.
 
 ## Backup, upgrade and rollback
 
-Identity schema is v11 (migration at multiuser DB initialization, even if the
+Identity schema is v13 (migration at multiuser DB initialization, even if the
 Invidious listener is disabled). Back up before upgrading and save the matching
 image, private runtime configuration, grant secret, token secret, music encryption
 key, OIDC settings and CA trust. Protect backups as credentials. For bbolt stop
@@ -284,10 +284,10 @@ pg_restore --list directfin-pre-upgrade.dump
 
 Restore to a **new empty** dedicated database for validation, using the matching
 binary and keys, before switching the DSN. `SELECT version FROM directfin_identity_schema;`
-should return 11 after migration. See [multiuser backups](multiuser.md#backup-restore-and-upgrade)
+should return 13 after migration. See [multiuser backups](multiuser.md#backup-restore-and-upgrade)
 for backend-specific restore commands. Never use production DB for integration
-tests. Older binaries reject newer schemas and older v11 builds may reject
-larger playlists; restore the corresponding pre-upgrade snapshot on downgrade.
+tests. Older binaries without schema 13 support reject the upgraded database;
+restore the corresponding pre-upgrade snapshot on downgrade.
 A restored snapshot may revive revoked keys or sessions; restrict ingress,
 review roles and disabled users, and revoke/rotate before reopening. Downgrade
 loses changes since the snapshot. Local media IDs depend on library identity/path;
