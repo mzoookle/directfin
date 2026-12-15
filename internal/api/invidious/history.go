@@ -113,6 +113,12 @@ func (a *Adapter) serveHistory(w http.ResponseWriter, r *http.Request, subject G
 		authFailure(w, 401)
 		return
 	}
+	a.serveHistoryOperation(w, r, subject, q, login)
+}
+
+// Shared only after the native SID or dedicated browser admission gate.
+func (a *Adapter) serveHistoryOperation(w http.ResponseWriter, r *http.Request, subject GrantSubject, q url.Values, login bool) {
+	var err error
 	// Bound admitted account work, including body parsing, metadata lookups,
 	// storage and response encoding. Authentication has its own limiter.
 	select {
