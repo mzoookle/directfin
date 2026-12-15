@@ -35,6 +35,8 @@ type Config struct {
 	HistoryEnabled    bool
 
 	CORSAllowedOrigins string
+
+	BrowserAccountEnabled bool
 }
 
 // Load is opt-in and independent of the OpenSubsonic remote music feature.
@@ -72,6 +74,12 @@ func Load(getenv func(string) string) (Config, bool, error) {
 	c.PublicURL = getenv("DIRECTFIN_INVIDIOUS_PUBLIC_URL")
 	c.UpstreamPublicURL = getenv("DIRECTFIN_INVIDIOUS_UPSTREAM_PUBLIC_URL")
 	c.CORSAllowedOrigins = getenv("DIRECTFIN_INVIDIOUS_CORS_ALLOWED_ORIGINS")
+	if raw := getenv(browserAccountEnv); raw != "" {
+		c.BrowserAccountEnabled, err = strconv.ParseBool(raw)
+		if err != nil || (c.BrowserAccountEnabled && (c.AuthMode != "multiuser" || !c.HistoryEnabled || c.CORSAllowedOrigins == "")) {
+			return Config{}, false, errors.New(browserAccountEnv + " requires multiuser history and explicit CORS origins")
+		}
+	}
 	if c.Listen == "" {
 		c.Listen = "127.0.0.1:8098"
 	}
@@ -100,6 +108,8 @@ type Adapter struct {
 	grants        cipher.AEAD
 	mediaClient   *http.Client
 	mediaSlots    chan struct{}
+
+	browserAccountEnabled bool
 }
 
 func New(c Config) (*Adapter, error) {
@@ -150,6 +160,12 @@ func newAdapter(c Config, auth Authorizer) (*Adapter, error) {
 	if err := a.initPlayback(c); err != nil {
 		return nil, err
 	}
+	if c.BrowserAccountEnabled {
+		if auth == nil || !c.HistoryEnabled || len(a.corsOrigins) == 0 || a.public == nil || a.public.Scheme != "https" {
+			return nil, errors.New(browserAccountEnv + " requires multiuser history, HTTPS and explicit CORS origins")
+		}
+		a.browserAccountEnabled = true
+	}
 	return a, nil
 }
 
@@ -166,6 +182,10 @@ func (a *Adapter) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if strings.HasPrefix(r.URL.Path, browserAccountRoot) {
+		a.serveBrowserAccount(w, r)
+		return
+	}
 	if a.handleMetadataCORS(w, r) {
 		return
 	}
