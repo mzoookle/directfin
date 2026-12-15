@@ -9,3 +9,7 @@ Allow OPTIONS to reach the dedicated Invidious-compatible listener through the r
 Validate OPTIONS with the trusted Origin, Access-Control-Request-Method: GET and Access-Control-Request-Headers: x-directfin-api-key. Expect 204 and the exact allowed origin. An untrusted origin must not receive approval. A GET without the key must still return 401, even from a trusted origin. Verify native clients and browser connection, search, metadata and thumbnail retrieval.
 
 Run `go test ./internal/api/invidious -run MetadataCORS -v`, `go test ./...`, `go test -race ./...`, and `go vet ./...`. No database migration is introduced.
+
+## v1.5.2: adaptive DASH
+
+The same allowlist also covers `GET /api/manifest/dash/id/{videoId}?local=true` (API key required) and remote `/videoplayback?df=<signed-grant>` GET/HEAD. The latter permits Range preflight and exposes Content-Range, Accept-Ranges and Content-Length. No API key is allowed by media preflight; the existing signed grant, expiry, permission and range checks remain authoritative. Preflight never validates or opens a grant and never contacts upstream. No CORS for account endpoints, local-music grants, or unsigned media URLs. The earlier four-route limitation above describes v1.5.1 only. Existing reverse proxy must pass OPTIONS and Range and must not inject conflicting CORS headers or redirect media. No new setting or database migration.

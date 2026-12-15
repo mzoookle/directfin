@@ -100,6 +100,12 @@ func TestMetadataCORSGate(t *testing.T) {
 	if w := request("GET", "/api/v1/stats", "https://untrusted.test", "", "", key); w.Code != 200 || w.Header().Get("Access-Control-Allow-Origin") != "" {
 		t.Fatal("unexpected CORS grant or native auth regression")
 	}
+	for _, path := range []string{"/api/manifest/dash/id/abcdefghijk?local=true", "/videoplayback?df=invalid"} {
+		w := request("GET", path, metadataTestOrigin, "", "", "")
+		if w.Code < 400 || w.Header().Get("Access-Control-Allow-Origin") != metadataTestOrigin {
+			t.Errorf("unauthenticated DASH GET accepted: %s: %d", path, w.Code)
+		}
+	}
 	if upstreamCalls.Load() != 0 {
 		t.Fatal("upstream contacted")
 	}
@@ -116,5 +122,45 @@ func TestMetadataCORSGate(t *testing.T) {
 	b.ServeHTTP(w, r)
 	if w.Code != 401 || w.Header().Get("Access-Control-Allow-Origin") != "" {
 		t.Fatal("CORS enabled by default")
+	}
+}
+
+func TestMetadataCORSDASH(t *testing.T) {
+	a := &Adapter{corsOrigins: map[string]struct{}{metadataTestOrigin: {}}}
+	for _, tc := range []struct {
+		path, method, origin, target, headers string
+		handled                               bool
+		status                                int
+		allow                                 bool
+	}{
+		{"/api/manifest/dash/id/abcdefghijk?local=true", "OPTIONS", metadataTestOrigin, "GET", KeyHeader, true, 204, true},
+		{"/api/manifest/dash/id/abcdefghijk?local=true", "GET", metadataTestOrigin, "", "", false, 200, true},
+		{"/videoplayback?df=abc_DEF-123", "OPTIONS", metadataTestOrigin, "GET", "Range", true, 204, true},
+		{"/videoplayback?df=abc", "OPTIONS", metadataTestOrigin, "HEAD", "Range", true, 204, true},
+		{"/videoplayback?df=abc", "GET", metadataTestOrigin, "", "", false, 200, true},
+		{"/videoplayback?df=abc", "HEAD", metadataTestOrigin, "", "", false, 200, true},
+		{"/videoplayback?df=abc", "OPTIONS", metadataTestOrigin, "GET", KeyHeader, true, 403, false},
+		{"/videoplayback?df=abc", "OPTIONS", "https://untrusted.test", "GET", "Range", true, 403, false},
+		{"/videoplayback?df=abc", "OPTIONS", metadataTestOrigin, "POST", "Range", true, 403, false},
+		{"/videoplayback?df=abc&df=xyz", "OPTIONS", metadataTestOrigin, "GET", "Range", false, 200, false},
+		{"/videoplayback?dfl=abc", "OPTIONS", metadataTestOrigin, "GET", "Range", false, 200, false},
+		{"/api/v1/auth/history", "OPTIONS", metadataTestOrigin, "GET", KeyHeader, false, 200, false},
+	} {
+		r := httptest.NewRequest(tc.method, tc.path, nil)
+		r.Header.Set("Origin", tc.origin)
+		if tc.target != "" {
+			r.Header.Set("Access-Control-Request-Method", tc.target)
+		}
+		if tc.headers != "" {
+			r.Header.Set("Access-Control-Request-Headers", tc.headers)
+		}
+		w := httptest.NewRecorder()
+		handled := a.handleMetadataCORS(w, r)
+		if handled != tc.handled || w.Code != tc.status || (w.Header().Get("Access-Control-Allow-Origin") == metadataTestOrigin) != tc.allow || w.Header().Get("Access-Control-Allow-Credentials") != "" {
+			t.Errorf("unexpected CORS policy: %+v, handled=%v status=%d headers=%v", tc, handled, w.Code, w.Header())
+		}
+		if tc.allow && tc.method != "OPTIONS" && strings.HasPrefix(tc.path, "/videoplayback?") && !strings.Contains(w.Header().Get("Access-Control-Expose-Headers"), "Content-Range") {
+			t.Error("missing exposed range header")
+		}
 	}
 }
