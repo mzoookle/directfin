@@ -1,0 +1,7 @@
+# Directfin SponsorBlock playback API (Phase 4b)
+
+Set `DIRECTFIN_YOUTUBE_SPONSORBLOCK_URL` to the trusted SponsorBlock base URL, e.g. `http://sponsorblock:8080`. The same environment variable configures Web and the Invidious-compatible listener. Empty disables the feature. Invalid configured destinations fail adapter startup. Both consumers share the same upstream client implementation (separate bounded client instances).
+
+`GET /api/v1/sponsorblock/{videoId}` requires the existing `X-Directfin-API-Key` header and existing remote video permissions. It is independent of account-library/SID endpoints. No query parameters or request body. Synthetic local video IDs are rejected. Successful responses are a one-element JSON hash-bucket-compatible array containing only the requested video's validated skip segments. Unknown duration is omitted. No segments returns an empty `segments` array; disabled returns 404. Upstream 404 becomes an empty result, upstream failures are not redirected or retried against public services.
+
+Directfin sends a four-character SHA-256 hash prefix (not the full ID) and supported categories to the configured service. No account credentials, cookies, telemetry, votes or submissions are forwarded. Android applies its existing category policy locally. The existing browser route and response format are unchanged. Keep the public API behind TLS and expose only the exact metadata route if using a restrictive reverse proxy.
