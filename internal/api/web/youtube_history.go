@@ -2,6 +2,8 @@ package web
 
 import (
 	"directfin/internal/identity"
+	"directfin/internal/invidiousaccount"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -17,6 +19,8 @@ func youtubeHistoryError(w http.ResponseWriter, err error) {
 		status = http.StatusForbidden
 	case errors.Is(err, identity.ErrInvalid):
 		status = http.StatusBadRequest
+	case errors.Is(err, identity.ErrConflict):
+		status = http.StatusConflict
 	case errors.Is(err, identity.ErrBusy):
 		status = http.StatusTooManyRequests
 		w.Header().Set("Retry-After", "2")
@@ -38,15 +42,20 @@ func (b *multiuserBrowser) serveYoutubeHistory(w http.ResponseWriter, r *http.Re
 		http.Error(w, "Invalid parameters", 400)
 		return
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, 2048)
 	if !b.auth.YoutubeHistoryForm(w, r) {
 		return
 	}
-	if len(r.PostForm) != 3 || len(r.PostForm["op"]) != 1 || len(r.PostForm["v"]) != 1 {
+	if len(r.PostForm["csrf"]) != 1 || len(r.PostForm["op"]) != 1 || len(r.PostForm["v"]) != 1 {
 		http.Error(w, "Invalid parameters", 400)
 		return
 	}
 	op, id := r.PostForm.Get("op"), r.PostForm.Get("v")
-	if op != "add" && op != "delete" {
+	if op == "progress-get" || op == "progress-start" || op == "progress-put" {
+		b.serveYoutubeProgress(w, r, op, id)
+		return
+	}
+	if len(r.PostForm) != 3 || (op != "add" && op != "delete") {
 		http.Error(w, "Invalid parameters", 400)
 		return
 	}
@@ -88,4 +97,58 @@ func (b *multiuserBrowser) loadYoutubeHistory(w http.ResponseWriter, r *http.Req
 		v.Notice = "No videos in your history on this page."
 	}
 	return true
+}
+
+// Called only after the existing browser CSRF and session boundary.
+func (b *multiuserBrowser) serveYoutubeProgress(w http.ResponseWriter, r *http.Request, op, id string) {
+	p, err := parseYoutubeProgressForm(r.PostForm, op)
+	if err != nil {
+		youtubeHistoryError(w, err)
+		return
+	}
+	result, err := b.auth.YoutubeProgress(r, op, id, p)
+	if err != nil {
+		youtubeHistoryError(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	if op == "progress-put" {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(result)
+}
+
+func parseYoutubeProgressForm(form url.Values, op string) (invidiousaccount.Progress, error) {
+	var p invidiousaccount.Progress
+	if op == "progress-get" || op == "progress-start" {
+		if len(form) != 3 {
+			return p, identity.ErrInvalid
+		}
+		return p, nil
+	}
+	if op != "progress-put" || len(form) != 7 {
+		return p, identity.ErrInvalid
+	}
+	for _, field := range []string{"positionMs", "durationMs", "lease", "sequence"} {
+		if len(form[field]) != 1 {
+			return p, identity.ErrInvalid
+		}
+	}
+	var err error
+	p.PositionMS, err = strconv.ParseInt(form.Get("positionMs"), 10, 64)
+	if err != nil {
+		return p, identity.ErrInvalid
+	}
+	p.DurationMS, err = strconv.ParseInt(form.Get("durationMs"), 10, 64)
+	if err != nil {
+		return p, identity.ErrInvalid
+	}
+	p.Sequence, err = strconv.ParseInt(form.Get("sequence"), 10, 64)
+	if err != nil {
+		return p, identity.ErrInvalid
+	}
+	p.Lease = form.Get("lease")
+	return p, nil
 }

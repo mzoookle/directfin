@@ -132,6 +132,10 @@ func (a *Adapter) serveHistory(w http.ResponseWriter, r *http.Request, subject G
 		return
 	}
 	path := r.URL.Path
+	if backend, ok := a.history.(PlaylistBackend); ok && (path == watchLaterRoot || strings.HasPrefix(path, watchLaterRoot+"/")) {
+		a.serveWatchLater(w, r, subject, q, backend)
+		return
+	}
 	if backend, ok := a.history.(PlaylistBackend); ok && (path == privatePlaylistsRoot || strings.HasPrefix(path, privatePlaylistsRoot+"/")) {
 		a.servePrivatePlaylists(w, r, subject, q, backend)
 		return
@@ -156,6 +160,10 @@ func (a *Adapter) serveHistory(w http.ResponseWriter, r *http.Request, subject G
 		return
 	}
 	const root = "/api/v1/auth/history"
+	if strings.HasPrefix(path, root+"/") && strings.HasSuffix(path, "/progress") {
+		a.serveHistoryProgress(w, r, subject, q, strings.TrimSuffix(strings.TrimPrefix(path, root+"/"), "/progress"))
+		return
+	}
 	id := ""
 	if path != root {
 		var ok bool

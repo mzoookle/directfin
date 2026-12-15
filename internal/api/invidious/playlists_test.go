@@ -38,6 +38,13 @@ func (f *playlistFake) Playlists(_ context.Context, _ GrantSubject, c invidiousa
 		if !ok {
 			return nil, 404
 		}
+		if c.RemoteOnly {
+			for _, e := range p.Entries {
+				if invidiousaccount.LocalVideo(e.VideoID) {
+					return nil, 403
+				}
+			}
+		}
 		switch c.Op {
 		case "rename":
 			p.Title = c.Title
@@ -178,6 +185,10 @@ func TestPrivatePlaylistRoutes(t *testing.T) {
 	req("PATCH", path, `{"title":"Renamed"}`, "", 200)
 	first, second := row.Videos[0].Entry, row.Videos[1].Entry
 	order, _ := json.Marshal(map[string][]string{"expectedIndexIds": {first, second}, "indexIds": {second, first}})
+	req("GET", path+"?remote_only=true", "", "", 400)
+	req("DELETE", path+"?remote_only=false", "", "", 400)
+	req("DELETE", path+"?remote_only=true", "", "", 403)
+	req("PUT", path+"/videos?remote_only=true", string(order), "", 403)
 	req("PUT", path+"/videos", string(order), "", 200)
 	req("PUT", path+"/videos", string(order), "", 409)
 	invalid, _ := json.Marshal(map[string][]string{"expectedIndexIds": {second, first}, "indexIds": {first, first}})
@@ -216,7 +227,22 @@ func TestPrivatePlaylistRoutes(t *testing.T) {
 	}
 	req("GET", path+"?page=0", "", "", 400)
 	req("GET", path+"?page=1&page=2", "", "", 400)
-	req("DELETE", path, "", "", 204)
+	// Guarded deletion succeeds only after all local entries are removed.
+	req("DELETE", path+"?remote_only=true", "", "", 403)
+	req("DELETE", path+"/videos/"+row.Videos[0].Entry, "", "", 204)
+	remoteOnly := f.rows[p["playlistId"]]
+	ids := make([]string, 0, len(remoteOnly.Entries))
+	for _, entry := range remoteOnly.Entries {
+		ids = append(ids, entry.ID)
+	}
+	reversed := append([]string(nil), ids...)
+	for i, j := 0, len(reversed)-1; i < j; i, j = i+1, j-1 {
+		reversed[i], reversed[j] = reversed[j], reversed[i]
+	}
+	guardedOrder, _ := json.Marshal(map[string][]string{"expectedIndexIds": ids, "indexIds": reversed})
+	req("PUT", path+"/videos?remote_only=true", string(guardedOrder), "", 200)
+	req("PUT", path+"/videos?remote_only=true", string(guardedOrder), "", 409)
+	req("DELETE", path+"?remote_only=true", "", "", 204)
 	req("GET", path, "", "", 404)
 	if calls != 2 {
 		t.Fatal("read or delete contacted upstream")

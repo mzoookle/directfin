@@ -61,10 +61,22 @@ type PlaylistChange struct {
 	Entry                  Entry
 	Updated                int64
 	ExpectedOrder, Order   []string
+	RemoteOnly             bool // Require an entirely remote playlist for destructive operations.
+	WatchLater             bool // Select the separate Watch Later collection.
+	VideoID                string // Only used to remove from Watch Later by video ID.
 }
 
 func (c PlaylistChange) Valid() bool {
+	if c.WatchLater {
+		return c.validWatchLater()
+	}
+	if c.VideoID != "" {
+		return false
+	}
 	empty := c.Entry == (Entry{})
+	if c.RemoteOnly && c.Op != "delete" && c.Op != "reorder" {
+		return false
+	}
 	if c.Op != "reorder" && (c.ExpectedOrder != nil || c.Order != nil) {
 		return false
 	}

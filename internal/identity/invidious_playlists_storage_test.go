@@ -82,6 +82,23 @@ func playlistsStoreContract(t *testing.T, open func() (Store, error)) {
 	run(a, key, invidiousaccount.PlaylistChange{Op: "add", ID: id, Entry: remote, Updated: 3}, true, nil)
 	get := invidiousaccount.PlaylistChange{Op: "get", ID: id}
 	list := invidiousaccount.PlaylistChange{Op: "list"}
+	laterGet := invidiousaccount.PlaylistChange{Op: "get", WatchLater: true}
+	laterAdd := invidiousaccount.PlaylistChange{Op: "add", WatchLater: true, Entry: remote, Updated: 3}
+	laterRemove := invidiousaccount.PlaylistChange{Op: "remove", WatchLater: true, VideoID: remote.VideoID, Updated: 4}
+	if got := run(a, key, laterGet, true, nil); len(got) != 1 || len(got[0].Entries) != 0 {
+		t.Fatal(got)
+	}
+	run(a, key, laterAdd, true, nil)
+	run(a, key, laterAdd, true, nil)
+	if got := run(a, key, laterGet, true, nil); len(got) != 1 || len(got[0].Entries) != 1 || got[0].Entries[0] != remote {
+		t.Fatal(got)
+	}
+	if got := run(b, other, laterGet, true, nil); len(got) != 1 || len(got[0].Entries) != 0 {
+		t.Fatal(got)
+	}
+	if got := run(a, key, list, true, nil); len(got) != 1 || got[0].ID != id {
+		t.Fatal(got)
+	}
 	if got := run(a, key, get, false, nil); len(got) != 1 || len(got[0].Entries) != 1 || got[0].Entries[0] != remote {
 		t.Fatal(got)
 	}
@@ -125,11 +142,23 @@ func playlistsStoreContract(t *testing.T, open func() (Store, error)) {
 	if got := run(a, key, get, true, nil); len(got) != 1 || len(got[0].Entries) != 2 || got[0].Title != "Renamed" || got[0].Entries[0] != remote || got[0].Entries[1] != local {
 		t.Fatal(got)
 	}
+	if got := run(a, key, laterGet, true, nil); len(got) != 1 || len(got[0].Entries) != 1 || got[0].Entries[0] != remote {
+		t.Fatal(got)
+	}
 	rotated, err := c.Rotate(ctx, token)
 	if err != nil {
 		t.Fatal(err)
 	}
 	run(a, key, get, true, ErrUnauthorized)
+	run(a, key, laterGet, true, ErrUnauthorized)
+	if got := run(a, rotated, laterGet, true, nil); len(got) != 1 || len(got[0].Entries) != 1 {
+		t.Fatal(got)
+	}
+	run(a, rotated, laterRemove, true, nil)
+	run(a, rotated, laterRemove, true, nil)
+	if got := run(a, rotated, laterGet, true, nil); len(got) != 1 || len(got[0].Entries) != 0 {
+		t.Fatal(got)
+	}
 	run(a, rotated, invidiousaccount.PlaylistChange{Op: "remove", ID: id, EntryID: local.ID, Updated: 4}, true, nil)
 	if got := run(a, rotated, get, true, nil); len(got) != 1 || len(got[0].Entries) != 1 || got[0].Entries[0] != remote {
 		t.Fatal(got)

@@ -6,7 +6,7 @@ Multiuser is opt-in. Single-user remains the default and does not open an identi
 
 | Capability | Single-user (default) | Multiuser |
 |---|---|---|
-| Identity storage | None | bbolt or PostgreSQL (schema 11) |
+| Identity storage | None | bbolt or PostgreSQL (schema 13) |
 | Credentials | Shared | Individual accounts and protocol credentials |
 | Jellyfin / Emby | Yes | Yes |
 | Subsonic / OpenSubsonic | Yes | Yes, requires Web for credential management |
@@ -260,7 +260,7 @@ pg_dump -Fc -d directfin -f directfin-pre-upgrade.dump
 pg_restore --list directfin-pre-upgrade.dump
 ```
 
-Restore into a new, empty dedicated database owned by the service role, using trusted operator access. For example `pg_restore --no-owner --no-privileges --exit-on-error -d directfin_restore directfin-pre-upgrade.dump` as the intended owner. Test the restored database with the corresponding image and keys before changing the production DSN. Protect dumps as credentials. Confirm schema version with `SELECT version FROM directfin_identity_schema;` (expected 11 for this release).
+Restore into a new, empty dedicated database owned by the service role, using trusted operator access. For example `pg_restore --no-owner --no-privileges --exit-on-error -d directfin_restore directfin-pre-upgrade.dump` as the intended owner. Test the restored database with the corresponding image and keys before changing the production DSN. Protect dumps as credentials. Confirm schema version with `SELECT version FROM directfin_identity_schema;` (expected 13 for this release).
  
 A restored database can revive sessions or music/Invidious credentials that were valid when the backup was taken. Restrict network access during restoration, review disabled accounts/roles/permissions and revoke or rotate affected credentials before admitting clients. Rotating only the signing key does not revoke database sessions. Do not run tests against the live identity database.
 
@@ -268,8 +268,8 @@ A restored database can revive sessions or music/Invidious credentials that were
 
 1. Save the old image reference, private environment and mount configuration; stop the service and take a consistent identity backup if already using multiuser.
 2. For a single-user upgrade, leave multiuser disabled. No identity migration is needed. To switch to multiuser, use the new examples, disable the four incompatible flags, initialize accounts (or SSO provisioning) and reconnect clients. Shared credentials/tokens are not imported as accounts. Libraries are rescanned from the same read-only media paths.
-3. For v1.3.0 multiuser installations (schema 7), v1.4.0 migrates the identity database to schema 11 on startup, even if Invidious is disabled. Supported earlier schemas 1–10 also migrate to 11. Rehearse the direct upgrade using a restored copy for each backend in use. Back up first; never manually edit the schema marker. Verify logins, role/policy, music credentials, playback, Cast and any enabled Invidious accounts after upgrading.
-4. Use an exact published version (or RC under test), pull and recreate. Review health, readiness, metrics and sanitized logs. For rollback, stop the new process and restore the old image, old configuration and matching pre-upgrade identity backup. Older binaries reject schema 11; do not point them at a migrated database. A rollback to single-user mode removes individual access control; only do so in a restricted environment after deliberately re-evaluating who can reach the shared library.
+3. For v1.4.0 and v1.4.1 multiuser installations (schema 11), v1.5.0 migrates the identity database to schema 13 on startup, even if Invidious is disabled. Schema 12 adds remote-video playback progress; schema 13 adds Watch Later. Supported earlier schemas 1–12 also migrate to 13. Rehearse the direct upgrade using a restored copy for each backend in use. Back up first; never manually edit the schema marker. Verify logins, role/policy, music credentials, playback, Cast and any enabled Invidious accounts after upgrading.
+4. Use an exact published version (or RC under test), pull and recreate. Review health, readiness, metrics and sanitized logs. For rollback, stop the new process and restore the old image, old configuration and matching pre-upgrade identity backup. Older binaries that do not support schema 13 reject it; do not point them at a migrated database. A rollback to single-user mode removes individual access control; only do so in a restricted environment after deliberately re-evaluating who can reach the shared library.
 
 ## Security and troubleshooting
 

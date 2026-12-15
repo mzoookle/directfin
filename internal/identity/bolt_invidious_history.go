@@ -8,6 +8,7 @@ import (
 )
 
 var invidiousHistoryBucket = []byte("invidious_history_v9")
+var invidiousProgressBucket = []byte("invidious_progress_v12")
 
 func (s *boltStore) invidiousHistory(ctx context.Context, q invidiousHistoryRequest) (out []string, err error) {
 	run := func(tx *bolt.Tx) error {
@@ -58,14 +59,45 @@ func (s *boltStore) invidiousHistory(ctx context.Context, q invidiousHistoryRequ
 		if err != nil {
 			return err
 		}
-		out, err = q.apply(ids, local)
+		if q.op == "list" {
+			out, err = q.apply(ids, local)
+			return err
+		}
+		pb := tx.Bucket(invidiousProgressBucket)
+		if pb == nil {
+			return ErrInvalid
+		}
+		m, err := decodeProgress(pb.Get([]byte(q.id)))
+		if err != nil {
+			return err
+		}
+		var changed bool
+		out, changed, err = q.applyWithProgress(ids, local, m)
 		if err != nil {
 			return err
 		}
 		if err = ctx.Err(); err != nil {
 			return err
 		}
-		if q.op == "list" {
+		if changed {
+			if len(m) == 0 {
+				if err = pb.Delete([]byte(q.id)); err != nil {
+					return err
+				}
+			} else {
+				raw, e := json.Marshal(m)
+				if e != nil {
+					return e
+				}
+				if len(raw) > progressBytes {
+					return ErrInvalid
+				}
+				if err = pb.Put([]byte(q.id), raw); err != nil {
+					return err
+				}
+			}
+		}
+		if q.op == "progress-get" || q.op == "progress-put" {
 			return nil
 		}
 		if len(out) == 0 {
@@ -80,7 +112,7 @@ func (s *boltStore) invidiousHistory(ctx context.Context, q invidiousHistoryRequ
 		}
 		return b.Put([]byte(q.id), raw)
 	}
-	if q.op == "list" {
+	if q.op == "list" || q.op == "progress-get" {
 		err = s.db.View(run)
 	} else {
 		err = s.db.Update(run)

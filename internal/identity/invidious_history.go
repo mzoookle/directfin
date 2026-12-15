@@ -22,6 +22,7 @@ type invidiousHistoryRequest struct {
 	op, videoID  string
 	localEnabled bool
 	web          *subsonicAccess
+	progress     *progressRequest
 }
 
 type invidiousHistoryStore interface {

@@ -21,6 +21,10 @@ type youtubeView struct {
 	Watch                                                           *invidious.WebPlayable
 	SponsorBlockEnabled                                             bool
 	HistoryEnabled, HistoryPage                                     bool
+	ProgressReady                                                   bool
+	ProgressPositionMS                                              int64
+	WatchLaterEnabled, WatchLaterPage, WatchLaterReady, WatchLaterSaved bool
+	WatchLaterEntries                                               []invidiousaccount.Entry
 	SubscriptionsEnabled, SubscriptionsPage, LatestPage, Subscribed bool
 	Subscriptions                                                   []invidiousaccount.Subscription
 	PlaylistsEnabled, PlaylistsPage                                 bool
@@ -45,6 +49,10 @@ func EnableYoutube(h http.Handler, a *invidious.Adapter) error {
 }
 
 func (b *multiuserBrowser) serveYoutube(w http.ResponseWriter, r *http.Request, nav view, userID string) {
+	if r.URL.Path == youtubeRoot+"watch_later" {
+		b.serveYoutubeWatchLater(w, r)
+		return
+	}
 	if r.URL.Path == youtubeRoot+"playlists" {
 		b.serveYoutubePlaylists(w, r)
 		return
@@ -83,7 +91,7 @@ func (b *multiuserBrowser) serveYoutube(w http.ResponseWriter, r *http.Request, 
 		b.serveYoutubeCaptions(w, r, q)
 		return
 	}
-	if r.URL.Path == youtubeRoot+"sponsorblock.js" || r.URL.Path == youtubeRoot+"captions.js" || r.URL.Path == youtubeRoot+"dash.js" || r.URL.Path == youtubeRoot+"player.js" || r.URL.Path == youtubeRoot+"player.css" || r.URL.Path == youtubeRoot+"history.js" {
+	if r.URL.Path == youtubeRoot+"sponsorblock.js" || r.URL.Path == youtubeRoot+"captions.js" || r.URL.Path == youtubeRoot+"dash.js" || r.URL.Path == youtubeRoot+"player.js" || r.URL.Path == youtubeRoot+"player.css" || r.URL.Path == youtubeRoot+"history.js" || r.URL.Path == youtubeRoot+"watch-later.js" {
 		if len(q) != 0 {
 			http.Error(w, "Invalid parameters", 400)
 			return
@@ -136,7 +144,7 @@ func (b *multiuserBrowser) serveYoutube(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	for k, v := range q {
-		if (k != "q" && k != "page" && k != "v" && k != "history" && k != "subscriptions" && k != "latest" && k != "playlists" && k != "playlist") || len(v) != 1 {
+		if (k != "q" && k != "page" && k != "v" && k != "history" && k != "subscriptions" && k != "latest" && k != "playlists" && k != "playlist" && k != "watch_later") || len(v) != 1 {
 			http.Error(w, "Invalid parameters", 400)
 			return
 		}
@@ -150,10 +158,22 @@ func (b *multiuserBrowser) serveYoutube(w http.ResponseWriter, r *http.Request, 
 			return
 		}
 	}
-	v := youtubeView{view: nav, HistoryEnabled: b.youtube.WebHistoryEnabled(), SubscriptionsEnabled: b.youtube.WebSubscriptionsEnabled(), PlaylistsEnabled: b.youtube.WebPlaylistsEnabled()}
+	v := youtubeView{view: nav, HistoryEnabled: b.youtube.WebHistoryEnabled(), SubscriptionsEnabled: b.youtube.WebSubscriptionsEnabled(), PlaylistsEnabled: b.youtube.WebPlaylistsEnabled(), WatchLaterEnabled: b.youtube.WebPlaylistsEnabled()}
 	v.Search = term
 	responseStatus := http.StatusOK
-	if q.Has("playlists") || q.Has("playlist") {
+	if q.Has("watch_later") {
+		if !v.WatchLaterEnabled {
+			http.NotFound(w, r)
+			return
+		}
+		if !validWatchLaterPage(q) {
+			http.Error(w, "Invalid parameters", 400)
+			return
+		}
+		if !b.loadYoutubeWatchLater(w, r, &v, p) {
+			return
+		}
+	} else if q.Has("playlists") || q.Has("playlist") {
 		if !v.PlaylistsEnabled {
 			http.NotFound(w, r)
 			return
@@ -230,6 +250,31 @@ func (b *multiuserBrowser) serveYoutube(w http.ResponseWriter, r *http.Request, 
 		} else {
 			v.Watch = &watch
 			v.SponsorBlockEnabled = b.sponsorBlock != nil
+			if v.WatchLaterEnabled {
+				rows, err := b.auth.YoutubePlaylists(r, invidiousaccount.PlaylistChange{Op: "get", WatchLater: true})
+				if err == nil && len(rows) == 1 {
+					v.WatchLaterReady = true
+					for _, entry := range rows[0].Entries {
+						if entry.VideoID == watch.ID {
+							v.WatchLaterSaved = true
+							break
+						}
+					}
+				}
+				if !b.youtubeRecheck(w, r) {
+					return
+				}
+			}
+			if v.HistoryEnabled {
+				progress, err := b.auth.YoutubeProgress(r, "progress-get", watch.ID, invidiousaccount.Progress{})
+				if err == nil {
+					v.ProgressReady = true
+					v.ProgressPositionMS = progress.PositionMS
+				}
+				if !b.youtubeRecheck(w, r) {
+					return
+				}
+			}
 			if v.PlaylistsEnabled {
 				rows, err := b.auth.YoutubePlaylists(r, invidiousaccount.PlaylistChange{Op: "list"})
 				if err != nil {

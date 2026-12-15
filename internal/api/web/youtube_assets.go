@@ -33,6 +33,8 @@ func serveYoutubeAsset(w http.ResponseWriter, r *http.Request) {
 		name = "captions.js"
 	case youtubeRoot + "history.js":
 		name = "history.js"
+	case youtubeRoot + "watch-later.js":
+		name = "watch-later.js"
 	case youtubeRoot + "player.css":
 		name = "player.css"
 	default:

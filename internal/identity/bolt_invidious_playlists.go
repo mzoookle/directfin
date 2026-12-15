@@ -9,6 +9,7 @@ import (
 )
 
 var invidiousPlaylistsBucket = []byte("invidious_playlists_v11")
+var invidiousWatchLaterBucket = []byte("invidious_watch_later_v13")
 
 func (s *boltStore) invidiousPlaylists(ctx context.Context, q invidiousPlaylistRequest) (out []invidiousaccount.Playlist, err error) {
 	run := func(tx *bolt.Tx) error {
@@ -52,6 +53,9 @@ func (s *boltStore) invidiousPlaylists(ctx context.Context, q invidiousPlaylistR
 			return err
 		}
 		b := tx.Bucket(invidiousPlaylistsBucket)
+		if q.change.WatchLater {
+			b = tx.Bucket(invidiousWatchLaterBucket)
+		}
 		if b == nil {
 			return ErrInvalid
 		}

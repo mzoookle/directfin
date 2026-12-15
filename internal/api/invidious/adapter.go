@@ -79,6 +79,7 @@ func Load(getenv func(string) string) (Config, bool, error) {
 }
 
 type Adapter struct {
+	sponsorBlock  *adapterSponsorBlock
 	metrics       adapterMetrics
 	catalog       *musicCatalog
 	local         *localMusic
@@ -135,6 +136,9 @@ func newAdapter(c Config, auth Authorizer) (*Adapter, error) {
 	if a.catalog != nil {
 		a.catalog.shared = c.CatalogProvider
 	}
+	if err := a.initSponsorBlock(); err != nil {
+		return nil, err
+	}
 	if err := a.initPlayback(c); err != nil {
 		return nil, err
 	}
@@ -173,6 +177,10 @@ func (a *Adapter) serveHTTP(w http.ResponseWriter, r *http.Request) {
 			a.serveMedia(w, r)
 			return
 		}
+	}
+	if strings.HasPrefix(r.URL.Path, sponsorBlockPath) {
+		a.serveSponsorBlock(w, r)
+		return
 	}
 	subject, status := a.authorize(r)
 	if status != 0 {

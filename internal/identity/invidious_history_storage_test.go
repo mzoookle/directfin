@@ -81,6 +81,8 @@ func historyStoreContract(t *testing.T, open func() (Store, error)) {
 	run(a, key, "list", "", false, []string{"abcdefghijk"}, nil)
 	run(b, other, "list", "", true, []string{}, nil)
 	run(a, other, "clear", "", true, nil, ErrUnauthorized)
+	progressStorageCheck(t, ctx, c, a, b, key, other)
+	webProgressStorageCheck(t, ctx, c, a, token, key)
 	if err = db.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -95,15 +97,18 @@ func historyStoreContract(t *testing.T, open func() (Store, error)) {
 		t.Fatal(err)
 	}
 	run(a, key, "list", "", true, []string{"abcdefghijk", "df12345678B"}, nil)
+	assertStoredProgress(t, ctx, c, a, key, 7000)
 	newKey, err := c.Rotate(ctx, token)
 	if err != nil {
 		t.Fatal(err)
 	}
+	assertStoredProgress(t, ctx, c, a, newKey, 7000)
 	run(a, key, "clear", "", true, nil, ErrUnauthorized)
 	run(a, newKey, "delete", "df12345678B", true, nil, nil)
 	run(a, newKey, "list", "", true, []string{"abcdefghijk"}, nil)
 	run(a, newKey, "clear", "", true, nil, nil)
 	run(a, newKey, "list", "", true, []string{}, nil)
+	assertStoredProgress(t, ctx, c, a, newKey, 0)
 }
 
 // Simulate a v8 database with an existing account and dedicated credential.

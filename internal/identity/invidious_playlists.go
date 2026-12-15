@@ -65,6 +65,9 @@ func (q invidiousPlaylistRequest) readOnly() bool {
 
 // Return separate stored and visible views. Never persist the filtered view.
 func (q invidiousPlaylistRequest) apply(rows []invidiousaccount.Playlist, local bool) (stored, visible []invidiousaccount.Playlist, err error) {
+	if q.change.WatchLater {
+		return applyWatchLater(rows, q.change)
+	}
 	c := q.change
 	stored = rows
 	visible = []invidiousaccount.Playlist{}
@@ -90,7 +93,7 @@ func (q invidiousPlaylistRequest) apply(rows []invidiousaccount.Playlist, local 
 		p := &stored[index]
 		switch c.Op {
 		case "delete":
-			if q.web != nil {
+			if q.web != nil || c.RemoteOnly {
 				for _, e := range p.Entries {
 					if invidiousaccount.LocalVideo(e.VideoID) {
 						return nil, nil, ErrInvidiousDenied
@@ -103,8 +106,9 @@ func (q invidiousPlaylistRequest) apply(rows []invidiousaccount.Playlist, local 
 			p.Title = c.Title
 			p.Updated = max(p.Updated, c.Updated)
 		case "reorder":
-			// A permission-filtered view cannot reorder unseen entries.
-			if !local {
+			// A permission-filtered view cannot reorder unseen entries. Remote-only
+			// clients must not reorder a mixed playlist even with local access.
+			if !local || c.RemoteOnly {
 				for _, e := range p.Entries {
 					if invidiousaccount.LocalVideo(e.VideoID) {
 						return nil, nil, ErrInvidiousDenied
