@@ -13,3 +13,7 @@ Run `go test ./internal/api/invidious -run MetadataCORS -v`, `go test ./...`, `g
 ## v1.5.2: adaptive DASH
 
 The same allowlist also covers `GET /api/manifest/dash/id/{videoId}?local=true` (API key required) and remote `/videoplayback?df=<signed-grant>` GET/HEAD. The latter permits Range preflight and exposes Content-Range, Accept-Ranges and Content-Length. No API key is allowed by media preflight; the existing signed grant, expiry, permission and range checks remain authoritative. Preflight never validates or opens a grant and never contacts upstream. No CORS for account endpoints, local-music grants, or unsigned media URLs. The earlier four-route limitation above describes v1.5.1 only. Existing reverse proxy must pass OPTIONS and Range and must not inject conflicting CORS headers or redirect media. No new setting or database migration.
+
+## v1.5.3: captions and SponsorBlock
+
+The same opt-in origin allowlist now includes GET and OPTIONS for `/api/v1/captions/{videoId}` (track listing and `label` selection) and `/api/v1/sponsorblock/{videoId}`. Actual requests still require the existing personal API key and permissions. Preflight does not contact upstream. No account, cookie, or write endpoints are added. SponsorBlock requires the existing server-side configuration; unavailable captions or SponsorBlock must not interrupt video playback.

@@ -100,7 +100,7 @@ func TestMetadataCORSGate(t *testing.T) {
 	if w := request("GET", "/api/v1/stats", "https://untrusted.test", "", "", key); w.Code != 200 || w.Header().Get("Access-Control-Allow-Origin") != "" {
 		t.Fatal("unexpected CORS grant or native auth regression")
 	}
-	for _, path := range []string{"/api/manifest/dash/id/abcdefghijk?local=true", "/videoplayback?df=invalid"} {
+	for _, path := range []string{"/api/manifest/dash/id/abcdefghijk?local=true", "/videoplayback?df=invalid", "/api/v1/captions/abcdefghijk", "/api/v1/sponsorblock/abcdefghijk"} {
 		w := request("GET", path, metadataTestOrigin, "", "", "")
 		if w.Code < 400 || w.Header().Get("Access-Control-Allow-Origin") != metadataTestOrigin {
 			t.Errorf("unauthenticated DASH GET accepted: %s: %d", path, w.Code)
@@ -161,6 +161,32 @@ func TestMetadataCORSDASH(t *testing.T) {
 		}
 		if tc.allow && tc.method != "OPTIONS" && strings.HasPrefix(tc.path, "/videoplayback?") && !strings.Contains(w.Header().Get("Access-Control-Expose-Headers"), "Content-Range") {
 			t.Error("missing exposed range header")
+		}
+	}
+}
+
+func TestMetadataCORSCaptionsSponsorBlock(t *testing.T) {
+	a := &Adapter{corsOrigins: map[string]struct{}{metadataTestOrigin: {}}}
+	for _, path := range []string{"/api/v1/captions/abcdefghijk", "/api/v1/captions/abcdefghijk?label=English", "/api/v1/sponsorblock/abcdefghijk"} {
+		for _, method := range []string{"OPTIONS", "GET"} {
+			r := httptest.NewRequest(method, path, nil)
+			r.Header.Set("Origin", metadataTestOrigin)
+			r.Header.Set("Access-Control-Request-Method", "GET")
+			r.Header.Set("Access-Control-Request-Headers", KeyHeader)
+			w := httptest.NewRecorder()
+			handled := a.handleMetadataCORS(w, r)
+			if handled != (method == "OPTIONS") || (handled && w.Code != 204) || w.Header().Get("Access-Control-Allow-Origin") != metadataTestOrigin || w.Header().Get("Access-Control-Allow-Credentials") != "" {
+				t.Errorf("unexpected CORS for %s %s", method, path)
+			}
+		}
+	}
+	for _, path := range []string{"/api/v1/captions/short", "/api/v1/sponsorblock/abcdefghijk/extra", "/api/v1/auth/history"} {
+		r := httptest.NewRequest("OPTIONS", path, nil)
+		r.Header.Set("Origin", metadataTestOrigin)
+		r.Header.Set("Access-Control-Request-Method", "GET")
+		w := httptest.NewRecorder()
+		if a.handleMetadataCORS(w, r) || w.Header().Get("Access-Control-Allow-Origin") != "" {
+			t.Errorf("unexpected CORS for %s", path)
 		}
 	}
 }

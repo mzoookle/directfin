@@ -13,7 +13,7 @@ const metadataCORSEnv = "DIRECTFIN_INVIDIOUS_CORS_ALLOWED_ORIGINS"
 
 var signedMediaCORSQuery = regexp.MustCompile(`^df=[A-Za-z0-9_-]+$`)
 
-var metadataCORSPath = regexp.MustCompile(`^/(api/v1/(stats|search|videos/[A-Za-z0-9_-]{11})|api/manifest/dash/id/[A-Za-z0-9_-]{11}|vi/[A-Za-z0-9_-]{11}/mqdefault\.jpg)$`)
+var metadataCORSPath = regexp.MustCompile(`^/(api/v1/(stats|search|videos/[A-Za-z0-9_-]{11}|captions/[A-Za-z0-9_-]{11}|sponsorblock/[A-Za-z0-9_-]{11})|api/manifest/dash/id/[A-Za-z0-9_-]{11}|vi/[A-Za-z0-9_-]{11}/mqdefault\.jpg)$`)
 
 // Explicit HTTPS browser origins only. Never accept a wildcard or an origin
 // containing credentials, paths, queries or fragments. Empty disables CORS.
