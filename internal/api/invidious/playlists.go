@@ -162,6 +162,12 @@ func (a *Adapter) servePrivatePlaylists(w http.ResponseWriter, r *http.Request, 
 				fail(w, 400, "invalid playlist page")
 				return
 			}
+		case "remote_only":
+			if q.Get(key) != "true" || (c.Op != "delete" && c.Op != "reorder") {
+				fail(w, 400, "invalid playlist query")
+				return
+			}
+			c.RemoteOnly = true
 		default:
 			fail(w, 400, "invalid playlist query")
 			return

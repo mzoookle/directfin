@@ -61,10 +61,14 @@ type PlaylistChange struct {
 	Entry                  Entry
 	Updated                int64
 	ExpectedOrder, Order   []string
+	RemoteOnly             bool // Require an entirely remote playlist for destructive operations.
 }
 
 func (c PlaylistChange) Valid() bool {
 	empty := c.Entry == (Entry{})
+	if c.RemoteOnly && c.Op != "delete" && c.Op != "reorder" {
+		return false
+	}
 	if c.Op != "reorder" && (c.ExpectedOrder != nil || c.Order != nil) {
 		return false
 	}
