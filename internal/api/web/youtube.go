@@ -21,6 +21,8 @@ type youtubeView struct {
 	Watch                                                           *invidious.WebPlayable
 	SponsorBlockEnabled                                             bool
 	HistoryEnabled, HistoryPage                                     bool
+	ProgressReady                                                   bool
+	ProgressPositionMS                                              int64
 	SubscriptionsEnabled, SubscriptionsPage, LatestPage, Subscribed bool
 	Subscriptions                                                   []invidiousaccount.Subscription
 	PlaylistsEnabled, PlaylistsPage                                 bool
@@ -230,6 +232,16 @@ func (b *multiuserBrowser) serveYoutube(w http.ResponseWriter, r *http.Request, 
 		} else {
 			v.Watch = &watch
 			v.SponsorBlockEnabled = b.sponsorBlock != nil
+			if v.HistoryEnabled {
+				progress, err := b.auth.YoutubeProgress(r, "progress-get", watch.ID, invidiousaccount.Progress{})
+				if err == nil {
+					v.ProgressReady = true
+					v.ProgressPositionMS = progress.PositionMS
+				}
+				if !b.youtubeRecheck(w, r) {
+					return
+				}
+			}
 			if v.PlaylistsEnabled {
 				rows, err := b.auth.YoutubePlaylists(r, invidiousaccount.PlaylistChange{Op: "list"})
 				if err != nil {

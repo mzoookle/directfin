@@ -64,3 +64,40 @@ func assertStoredProgress(t *testing.T, ctx context.Context, c *InvidiousCredent
 		t.Fatal(got, err)
 	}
 }
+
+// Run via the existing dual-driver history contract. Browser and native leases
+// must use the same account record and invalidate one another.
+func webProgressStorageCheck(t *testing.T, ctx context.Context, c *InvidiousCredentials, a User, token, key string) {
+	t.Helper()
+	const id = "abcdefghijk"
+	native := func(op string, p invidiousaccount.Progress) (invidiousaccount.Progress, error) {
+		return c.Progress(ctx, a.ID, a.Revision, sha256.Sum256([]byte(key)), op, id, p)
+	}
+	read, err := c.WebProgress(ctx, token, "progress-get", id, invidiousaccount.Progress{})
+	if err != nil || read.PositionMS != 7000 || read.Lease != "" {
+		t.Fatal(read, err)
+	}
+	old, err := native("progress-start", invidiousaccount.Progress{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	web, err := c.WebProgress(ctx, token, "progress-start", id, invidiousaccount.Progress{})
+	if err != nil || web.Lease == "" || web.Lease == old.Lease {
+		t.Fatal(web, err)
+	}
+	old.Sequence = 1
+	if _, err = native("progress-put", old); !errors.Is(err, ErrConflict) {
+		t.Fatal(err)
+	}
+	web.PositionMS, web.DurationMS, web.Sequence = 7000, 30000, 1
+	if _, err = c.WebProgress(ctx, token, "progress-put", id, web); err != nil {
+		t.Fatal(err)
+	}
+	assertStoredProgress(t, ctx, c, a, key, 7000)
+	if _, err = c.WebProgress(ctx, "invalid", "progress-get", id, invidiousaccount.Progress{}); err == nil {
+		t.Fatal("invalid session accepted")
+	}
+	if _, err = c.WebProgress(ctx, token, "progress-get", "df12345678B", invidiousaccount.Progress{}); !errors.Is(err, ErrInvalid) {
+		t.Fatal(err)
+	}
+}

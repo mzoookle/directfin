@@ -24,12 +24,14 @@ func TestYoutubeHistoryTemplate(t *testing.T) {
 	}
 	v.HistoryPage = false
 	v.Videos = nil
+	v.ProgressReady = true
+	v.ProgressPositionMS = 522000
 	v.Watch = &invidious.WebPlayable{WebVideo: invidious.WebVideo{ID: "abcdefghijk"}, Token: "opaque", Quality: "360p"}
 	b.Reset()
 	if err := page.ExecuteTemplate(&b, "page.html", v); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`id="youtube-history"`, `data-video="abcdefghijk"`, `data-csrf="nonce"`, `src="/browse/youtube/history.js"`} {
+	for _, want := range []string{`id="youtube-history"`, `data-video="abcdefghijk"`, `data-csrf="nonce"`, `data-progress-ready="true"`, `data-position-ms="522000"`, `src="/browse/youtube/history.js"`} {
 		if !strings.Contains(b.String(), want) {
 			t.Fatalf("missing %s", want)
 		}

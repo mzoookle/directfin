@@ -82,6 +82,7 @@ func historyStoreContract(t *testing.T, open func() (Store, error)) {
 	run(b, other, "list", "", true, []string{}, nil)
 	run(a, other, "clear", "", true, nil, ErrUnauthorized)
 	progressStorageCheck(t, ctx, c, a, b, key, other)
+	webProgressStorageCheck(t, ctx, c, a, token, key)
 	if err = db.Close(); err != nil {
 		t.Fatal(err)
 	}

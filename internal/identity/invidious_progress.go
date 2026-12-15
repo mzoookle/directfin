@@ -63,6 +63,30 @@ func (s *InvidiousCredentials) Progress(ctx context.Context, id string, revision
 	if !idPattern.MatchString(id) || revision < 1 || digest == ([32]byte{}) {
 		return zero, ErrUnauthorized
 	}
+	p, err := prepareProgress(op, videoID, p)
+	if err != nil {
+		return zero, err
+	}
+	store, ok := s.store.(invidiousHistoryStore)
+	if !ok {
+		return zero, ErrInvalid
+	}
+	ctx, done, err := s.service.beginAuthRead(ctx)
+	if err != nil {
+		return zero, err
+	}
+	defer done()
+	req := &progressRequest{input: p}
+	_, err = store.invidiousHistory(ctx, invidiousHistoryRequest{id: id, revision: revision, digest: digest, op: op, videoID: videoID, progress: req})
+	if err != nil {
+		return zero, err
+	}
+	return req.result, nil
+}
+
+// Share validation and lease generation between API-key and browser callers.
+func prepareProgress(op, videoID string, p invidiousaccount.Progress) (invidiousaccount.Progress, error) {
+	var zero invidiousaccount.Progress
 	if !invidiousHistoryID.MatchString(videoID) || invidiousHistoryLocalID.MatchString(videoID) {
 		return zero, ErrInvalid
 	}
@@ -87,6 +111,21 @@ func (s *InvidiousCredentials) Progress(ctx context.Context, id string, revision
 	default:
 		return zero, ErrInvalid
 	}
+	return p, nil
+}
+
+// WebProgress uses the same transaction, history and leases as native clients,
+// with the existing browser session rechecked inside the storage transaction.
+func (s *InvidiousCredentials) WebProgress(ctx context.Context, token, op, videoID string, p invidiousaccount.Progress) (invidiousaccount.Progress, error) {
+	var zero invidiousaccount.Progress
+	p, err := prepareProgress(op, videoID, p)
+	if err != nil {
+		return zero, err
+	}
+	a, err := s.access(ctx, token)
+	if err != nil {
+		return zero, err
+	}
 	store, ok := s.store.(invidiousHistoryStore)
 	if !ok {
 		return zero, ErrInvalid
@@ -97,7 +136,7 @@ func (s *InvidiousCredentials) Progress(ctx context.Context, id string, revision
 	}
 	defer done()
 	req := &progressRequest{input: p}
-	_, err = store.invidiousHistory(ctx, invidiousHistoryRequest{id: id, revision: revision, digest: digest, op: op, videoID: videoID, progress: req})
+	_, err = store.invidiousHistory(ctx, invidiousHistoryRequest{id: a.userID, op: op, videoID: videoID, web: &a, progress: req})
 	if err != nil {
 		return zero, err
 	}
