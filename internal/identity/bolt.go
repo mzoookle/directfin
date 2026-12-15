@@ -60,25 +60,31 @@ func OpenBolt(ctx context.Context, filename string) (Store, error) {
 			return err
 		}
 		version := m.Get([]byte("version"))
-		if version != nil && string(version) != "1" && string(version) != "2" && string(version) != "3" && string(version) != "4" && string(version) != "5" && string(version) != "6" && string(version) != "7" && string(version) != "8" && string(version) != "9" && string(version) != "10" && string(version) != "11" {
+		if version != nil && string(version) != "1" && string(version) != "2" && string(version) != "3" && string(version) != "4" && string(version) != "5" && string(version) != "6" && string(version) != "7" && string(version) != "8" && string(version) != "9" && string(version) != "10" && string(version) != "11" && string(version) != "12" {
 			return fmt.Errorf("unsupported identity schema")
 		}
-		if (string(version) == "7" || string(version) == "8" || string(version) == "9" || string(version) == "10" || string(version) == "11") && tx.Bucket(libraryPermissionsBucket) == nil {
+		if (string(version) == "7" || string(version) == "8" || string(version) == "9" || string(version) == "10" || string(version) == "11" || string(version) == "12") && tx.Bucket(libraryPermissionsBucket) == nil {
 			return fmt.Errorf("missing library permission bucket")
 		}
-		if (string(version) == "8" || string(version) == "9" || string(version) == "10" || string(version) == "11") && tx.Bucket(invidiousBucket) == nil {
+		if (string(version) == "8" || string(version) == "9" || string(version) == "10" || string(version) == "11" || string(version) == "12") && tx.Bucket(invidiousBucket) == nil {
 			return fmt.Errorf("missing Invidious credential bucket")
 		}
-		if (string(version) == "9" || string(version) == "10" || string(version) == "11") && tx.Bucket(invidiousHistoryBucket) == nil {
+		if (string(version) == "9" || string(version) == "10" || string(version) == "11" || string(version) == "12") && tx.Bucket(invidiousHistoryBucket) == nil {
 			return fmt.Errorf("missing Invidious history bucket")
 		}
-		if (string(version) == "10" || string(version) == "11") && tx.Bucket(invidiousSubscriptionsBucket) == nil {
+		if (string(version) == "10" || string(version) == "11" || string(version) == "12") && tx.Bucket(invidiousSubscriptionsBucket) == nil {
 			return fmt.Errorf("missing Invidious subscriptions bucket")
 		}
-		if string(version) == "11" && tx.Bucket(invidiousPlaylistsBucket) == nil {
+		if (string(version) == "11" || string(version) == "12") && tx.Bucket(invidiousPlaylistsBucket) == nil {
 			return fmt.Errorf("missing Invidious playlists bucket")
 		}
-		if err := m.Put([]byte("version"), []byte("11")); err != nil {
+		if string(version) == "12" && tx.Bucket(invidiousProgressBucket) == nil {
+			return fmt.Errorf("missing Invidious progress bucket")
+		}
+		if _, err = tx.CreateBucketIfNotExists(invidiousProgressBucket); err != nil {
+			return err
+		}
+		if err := m.Put([]byte("version"), []byte("12")); err != nil {
 			return err
 		}
 		if _, err = tx.CreateBucketIfNotExists(usersBucket); err != nil {

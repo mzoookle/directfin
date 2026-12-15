@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"directfin/internal/api/invidious"
 	"directfin/internal/identity"
+	"directfin/internal/invidiousaccount"
 	"directfin/internal/musiccatalog"
 	"errors"
 )
@@ -46,6 +47,17 @@ func (a invidiousAuthorizer) LocalMusicAllowed(ctx context.Context, subject invi
 func (a invidiousAuthorizer) History(ctx context.Context, subject invidious.GrantSubject, op, videoID string, localEnabled bool) ([]string, int) {
 	ids, err := a.credentials.History(ctx, subject.UserID, subject.Revision, subject.Digest, op, videoID, localEnabled)
 	return ids, invidiousAuthStatus(err)
+}
+
+func (a invidiousAuthorizer) Progress(ctx context.Context, subject invidious.GrantSubject, op, videoID string, p invidiousaccount.Progress) (invidiousaccount.Progress, int) {
+	result, err := a.credentials.Progress(ctx, subject.UserID, subject.Revision, subject.Digest, op, videoID, p)
+	if errors.Is(err, identity.ErrConflict) {
+		return result, 409
+	}
+	if errors.Is(err, identity.ErrInvalid) {
+		return result, 400
+	}
+	return result, invidiousAuthStatus(err)
 }
 
 // Optional startup-only configuration for the Web account page.

@@ -156,6 +156,10 @@ func (a *Adapter) serveHistory(w http.ResponseWriter, r *http.Request, subject G
 		return
 	}
 	const root = "/api/v1/auth/history"
+	if strings.HasPrefix(path, root+"/") && strings.HasSuffix(path, "/progress") {
+		a.serveHistoryProgress(w, r, subject, q, strings.TrimSuffix(strings.TrimPrefix(path, root+"/"), "/progress"))
+		return
+	}
 	id := ""
 	if path != root {
 		var ok bool
