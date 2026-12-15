@@ -65,6 +65,9 @@ func (q invidiousPlaylistRequest) readOnly() bool {
 
 // Return separate stored and visible views. Never persist the filtered view.
 func (q invidiousPlaylistRequest) apply(rows []invidiousaccount.Playlist, local bool) (stored, visible []invidiousaccount.Playlist, err error) {
+	if q.change.WatchLater {
+		return applyWatchLater(rows, q.change)
+	}
 	c := q.change
 	stored = rows
 	visible = []invidiousaccount.Playlist{}

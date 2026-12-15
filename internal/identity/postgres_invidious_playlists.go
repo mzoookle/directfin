@@ -52,8 +52,17 @@ func (s *postgresStore) invidiousPlaylists(ctx context.Context, q invidiousPlayl
 	if err != nil {
 		return nil, err
 	}
+	// Select fixed SQL statements; no HTTP input is used in SQL construction.
+	selectSQL := `SELECT data FROM directfin_identity_invidious_playlists WHERE user_id=$1`
+	deleteSQL := `DELETE FROM directfin_identity_invidious_playlists WHERE user_id=$1`
+	upsertSQL := `INSERT INTO directfin_identity_invidious_playlists(user_id,data) VALUES($1,$2) ON CONFLICT(user_id) DO UPDATE SET data=EXCLUDED.data`
+	if q.change.WatchLater {
+		selectSQL = `SELECT data FROM directfin_identity_invidious_watch_later WHERE user_id=$1`
+		deleteSQL = `DELETE FROM directfin_identity_invidious_watch_later WHERE user_id=$1`
+		upsertSQL = `INSERT INTO directfin_identity_invidious_watch_later(user_id,data) VALUES($1,$2) ON CONFLICT(user_id) DO UPDATE SET data=EXCLUDED.data`
+	}
 	var raw []byte
-	err = tx.QueryRowContext(ctx, `SELECT data FROM directfin_identity_invidious_playlists WHERE user_id=$1`, q.id).Scan(&raw)
+	err = tx.QueryRowContext(ctx, selectSQL, q.id).Scan(&raw)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
@@ -67,7 +76,7 @@ func (s *postgresStore) invidiousPlaylists(ctx context.Context, q invidiousPlayl
 	}
 	if !q.readOnly() {
 		if len(stored) == 0 {
-			_, err = tx.ExecContext(ctx, `DELETE FROM directfin_identity_invidious_playlists WHERE user_id=$1`, q.id)
+			_, err = tx.ExecContext(ctx, deleteSQL, q.id)
 		} else {
 			raw, err = json.Marshal(stored)
 			if err != nil {
@@ -76,7 +85,7 @@ func (s *postgresStore) invidiousPlaylists(ctx context.Context, q invidiousPlayl
 			if len(raw) > invidiousaccount.PlaylistBytes {
 				return nil, ErrConflict
 			}
-			_, err = tx.ExecContext(ctx, `INSERT INTO directfin_identity_invidious_playlists(user_id,data) VALUES($1,$2) ON CONFLICT(user_id) DO UPDATE SET data=EXCLUDED.data`, q.id, raw)
+			_, err = tx.ExecContext(ctx, upsertSQL, q.id, raw)
 		}
 		if err != nil {
 			return nil, err

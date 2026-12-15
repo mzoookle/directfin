@@ -132,6 +132,10 @@ func (a *Adapter) serveHistory(w http.ResponseWriter, r *http.Request, subject G
 		return
 	}
 	path := r.URL.Path
+	if backend, ok := a.history.(PlaylistBackend); ok && (path == watchLaterRoot || strings.HasPrefix(path, watchLaterRoot+"/")) {
+		a.serveWatchLater(w, r, subject, q, backend)
+		return
+	}
 	if backend, ok := a.history.(PlaylistBackend); ok && (path == privatePlaylistsRoot || strings.HasPrefix(path, privatePlaylistsRoot+"/")) {
 		a.servePrivatePlaylists(w, r, subject, q, backend)
 		return
