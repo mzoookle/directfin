@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// A database already marked v13 must fail closed rather than silently
+// A database already marked v14 must fail closed rather than silently
 // recreating a missing account bucket and losing data/permission state.
 func TestInvidiousSchemaMissingBucket(t *testing.T) {
 	for _, bucket := range [][]byte{libraryPermissionsBucket, invidiousBucket, invidiousHistoryBucket, invidiousSubscriptionsBucket, invidiousPlaylistsBucket, invidiousProgressBucket, invidiousWatchLaterBucket} {

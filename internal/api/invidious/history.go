@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"directfin/internal/invidiousaccount"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -21,7 +22,7 @@ import (
 // HistoryBackend rechecks account revision, key digest and current library
 // permissions inside the storage transaction. No user identity comes from HTTP.
 type HistoryBackend interface {
-	History(ctx context.Context, subject GrantSubject, op, videoID string, localEnabled bool) ([]string, int)
+	History(ctx context.Context, subject GrantSubject, op, videoID string, localEnabled bool, view string) ([]string, int)
 }
 
 const historyCookieAAD = "directfin-invidious-history-session-v1\x00"
@@ -197,7 +198,8 @@ func (a *Adapter) serveHistoryOperation(w http.ResponseWriter, r *http.Request, 
 		fail(w, 405, "method not allowed")
 		return
 	}
-	if !historyQuery(q, op == "list") {
+	view, valid := a.requestHistoryView(r, q, op)
+	if !valid || !historyQuery(q, op == "list") {
 		fail(w, 400, "invalid account request")
 		return
 	}
@@ -224,7 +226,7 @@ func (a *Adapter) serveHistoryOperation(w http.ResponseWriter, r *http.Request, 
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	ids, status := a.history.History(ctx, subject, op, id, a.local != nil)
+	ids, status := a.history.History(ctx, subject, op, id, a.local != nil, view)
 	if status != 0 {
 		authFailure(w, status)
 		return
@@ -298,4 +300,31 @@ func (a *Adapter) historyLogin(w http.ResponseWriter, r *http.Request, subject G
 	http.SetCookie(w, &http.Cookie{Name: "SID", Value: token, Path: "/api/v1/auth/", Secure: a.public.Scheme == "https", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: int(historyCookieTTL.Seconds())})
 	w.Header().Set("Location", "/")
 	w.WriteHeader(http.StatusFound)
+}
+
+// Videre copies custom headers from the account used for history sync.
+// Explicit views are for reading and removal. Writes follow the connection.
+func (a *Adapter) requestHistoryView(r *http.Request, q url.Values, op string) (string, bool) {
+	view := invidiousaccount.HistoryCombined
+	if headers := r.Header.Values(CatalogHeader); len(headers) > 0 {
+		if len(headers) != 1 {
+			return "", false
+		}
+		switch headers[0] {
+		case "music":
+			view = invidiousaccount.HistoryMusic
+		case "video":
+			view = invidiousaccount.HistoryVideo
+		default:
+			return "", false
+		}
+	}
+	if values, ok := q["view"]; ok {
+		if op == "add" || len(values) != 1 || !invidiousaccount.ValidHistoryView(values[0]) {
+			return "", false
+		}
+		view = values[0]
+		q.Del("view")
+	}
+	return view, true
 }

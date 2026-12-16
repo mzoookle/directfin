@@ -44,8 +44,8 @@ func (a invidiousAuthorizer) LocalMusicAllowed(ctx context.Context, subject invi
 	return invidiousAuthStatus(err)
 }
 
-func (a invidiousAuthorizer) History(ctx context.Context, subject invidious.GrantSubject, op, videoID string, localEnabled bool) ([]string, int) {
-	ids, err := a.credentials.History(ctx, subject.UserID, subject.Revision, subject.Digest, op, videoID, localEnabled)
+func (a invidiousAuthorizer) History(ctx context.Context, subject invidious.GrantSubject, op, videoID string, localEnabled bool, view string) ([]string, int) {
+	ids, err := a.credentials.HistoryForView(ctx, subject.UserID, subject.Revision, subject.Digest, op, videoID, localEnabled, view)
 	return ids, invidiousAuthStatus(err)
 }
 

@@ -6,6 +6,56 @@ identity on every device, not the upstream Invidious account. The optional
 music catalog headers select discovery sources; they do not create a second
 identity or filter explicitly opened server playlists.
 
+## History views
+
+Back up the identity database before upgrading. On first startup PostgreSQL and
+Bolt advance to schema 14, including deployments with history disabled. Stop
+older writers before upgrading. To roll back to v1.6.0 restore the pre-upgrade
+backup with the older binary.
+
+Keep `DIRECTFIN_INVIDIOUS_HISTORY=true`. Deploy the Directfin update first so
+the browser account history routes allow the catalog header during preflight.
+ARVIO Web and Android/TV send `X-Directfin-Catalog: video` for Directfin history
+and progress. Videre Video can use the same header for video-only history.
+Unmarked clients keep combined history. In Videre, create a second named connection
+to the same listener with the same API key and Cookie Login. Add
+`X-Directfin-Catalog: music` only on that connection and select it as the Music
+instance. Preserve this header on the proxy's authenticated history routes.
+The optional music source header controls discovery independently.
+
+Videre builds history requests from the saved account's headers. For tracks
+without an account binding it can use the profile's currently selected server.
+If a fresh song still lands in Video, use a separate Videre profile for Music
+with the marked connection selected as its main server. Both profiles can use
+the same Directfin identity. One shared, unmarked connection cannot distinguish
+audio listening from video watching. Device-only playback may have no server
+history. No content inference or upstream metadata lookup classifies a play.
+
+In Directfin Web open **YouTube → History** and select **Video**, **Music**
+or **Combined**. Web lists remote entries only. Test with two previously
+unplayed IDs, one from Videre Music and one from ARVIO. Play more than 10%
+of the song, allow Videre to sync and refresh. Check that each is in its own
+view, both appear in Combined, and ARVIO shows only the video. Playing a song
+as a video in Directfin Web creates a video entry too.
+
+### API behavior
+
+- Unmarked reads and removals default to `combined` for compatibility.
+  The catalog marker selects the corresponding view for that connection.
+  The `view=video|music|combined` query on history GET or DELETE overrides
+  the default and marker. This applies to native and browser account routes.
+- POST stores remote IDs as video unless the connection sends the music marker.
+  Synthetic local music IDs are always music and require existing permissions.
+  Progress operations belong to video playback. Existing unmarked remote IDs
+  remain in Video even if they were songs. No past records are guessed or erased.
+- Each view filters before pagination. A recording played both ways has two
+  independent entries. Combined shows each ID once in most-recent order.
+  Removing or clearing in Combined removes both types. Removing music alone
+  preserves video resume. The shared limit is 1,800 entries, newest first.
+- Storage uses an internal `m:` prefix for remote music in the existing array.
+  The API still returns ordinary ID strings. Authentication and access checks
+  are unchanged.
+
 ## What synchronizes
 
 | Feature | Behavior |

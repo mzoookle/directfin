@@ -8,13 +8,13 @@ import (
 )
 
 func TestYoutubeHistoryTemplate(t *testing.T) {
-	v := youtubeView{view: view{Active: "youtube", Youtube: true, AccountUser: "member", AccountCSRF: "nonce", SearchAction: youtubeRoot}, HistoryEnabled: true, HistoryPage: true, Videos: []invidious.WebVideo{{ID: "abcdefghijk", Title: "<script>bad</script>"}}}
+	v := youtubeView{view: view{Active: "youtube", Youtube: true, AccountUser: "member", AccountCSRF: "nonce", SearchAction: youtubeRoot}, HistoryEnabled: true, HistoryPage: true, HistoryView: "music", Videos: []invidious.WebVideo{{ID: "abcdefghijk", Title: "<script>bad</script>"}}}
 	var b bytes.Buffer
 	if err := page.ExecuteTemplate(&b, "page.html", v); err != nil {
 		t.Fatal(err)
 	}
 	html := b.String()
-	for _, want := range []string{`href="/browse/youtube/?history=1" aria-current="page"`, `aria-label="YouTube history"`, `action="/browse/youtube/history"`, `name="csrf" value="nonce"`, `name="v" value="abcdefghijk"`} {
+	for _, want := range []string{`?history=music" aria-current="page"`, `?history=combined"`, `?history=video"`, `name="view" value="music"`, `href="/browse/youtube/?history=1" aria-current="page"`, `aria-label="YouTube history"`, `action="/browse/youtube/history"`, `name="csrf" value="nonce"`, `name="v" value="abcdefghijk"`} {
 		if !strings.Contains(html, want) {
 			t.Fatalf("missing %s", want)
 		}

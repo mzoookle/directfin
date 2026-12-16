@@ -77,7 +77,12 @@ func (a *Adapter) serveBrowserAccount(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "unsupported browser account route")
 		return
 	}
+	historyRoute := path == "history" || strings.HasPrefix(path, "history/")
 	if r.Method == http.MethodOptions {
+		allowedHeaders := "Accept, Content-Type, X-Directfin-API-Key, X-Directfin-Browser-Account"
+		if historyRoute {
+			allowedHeaders += ", " + CatalogHeader
+		}
 		w.Header().Add("Vary", "Access-Control-Request-Method")
 		w.Header().Add("Vary", "Access-Control-Request-Headers")
 		targets := r.Header.Values("Access-Control-Request-Method")
@@ -87,6 +92,9 @@ func (a *Adapter) serveBrowserAccount(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, value := range r.Header.Values("Access-Control-Request-Headers") {
 			for _, h := range strings.Split(value, ",") {
+				if historyRoute && strings.EqualFold(strings.TrimSpace(h), CatalogHeader) {
+					continue
+				}
 				switch strings.ToLower(strings.TrimSpace(h)) {
 				case "accept", "content-type", "x-directfin-api-key", "x-directfin-browser-account":
 				default:
@@ -97,7 +105,7 @@ func (a *Adapter) serveBrowserAccount(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Access-Control-Allow-Origin", origin)
 		w.Header().Set("Access-Control-Allow-Methods", methods+", OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Accept, Content-Type, X-Directfin-API-Key, X-Directfin-Browser-Account")
+		w.Header().Set("Access-Control-Allow-Headers", allowedHeaders)
 		w.Header().Set("Access-Control-Max-Age", "600")
 		w.WriteHeader(204)
 		return

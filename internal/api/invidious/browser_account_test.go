@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 )
 
@@ -19,7 +20,7 @@ func (browserDeniedAuthorizer) Validate(context.Context, GrantSubject) int { ret
 
 type browserUnusedHistory struct{}
 
-func (browserUnusedHistory) History(context.Context, GrantSubject, string, string, bool) ([]string, int) {
+func (browserUnusedHistory) History(context.Context, GrantSubject, string, string, bool, string) ([]string, int) {
 	panic("unauthorized account operation")
 }
 
@@ -32,6 +33,9 @@ func TestBrowserAccountAdmission(t *testing.T) {
 		status                                                       int
 		cors                                                         bool
 	}{
+		{"history", "OPTIONS", origin, "DELETE", KeyHeader + ", " + browserAccountHeader + ", x-directfin-catalog", "", "", 204, true},
+		{"history/abcdefghijk/progress", "OPTIONS", origin, "PUT", KeyHeader + ", Content-Type, " + browserAccountHeader + ", " + CatalogHeader, "", "", 204, true},
+		{"feed", "OPTIONS", origin, "GET", CatalogHeader, "", "", 403, false},
 		{"history", "OPTIONS", origin, "GET", KeyHeader + ", " + browserAccountHeader, "", "", 204, true},
 		{"history/abcdefghijk/progress", "OPTIONS", origin, "PUT", KeyHeader + ", Content-Type, " + browserAccountHeader, "", "", 204, true},
 		{"playlists", "OPTIONS", origin, "POST", KeyHeader + ", Content-Type, " + browserAccountHeader, "", "", 204, true},
@@ -53,6 +57,9 @@ func TestBrowserAccountAdmission(t *testing.T) {
 		}
 		w := httptest.NewRecorder()
 		a.serveBrowserAccount(w, r)
+		if tc.status == 204 && strings.Contains(strings.ToLower(tc.headers), "x-directfin-catalog") && !strings.Contains(w.Header().Get("Access-Control-Allow-Headers"), CatalogHeader) {
+			t.Fatal("missing catalog preflight permission")
+		}
 		if w.Code != tc.status || (w.Header().Get("Access-Control-Allow-Origin") == origin) != tc.cors || w.Header().Get("Access-Control-Allow-Credentials") != "" || w.Header().Get("Set-Cookie") != "" {
 			t.Errorf("%+v: status=%d headers=%v", tc, w.Code, w.Header())
 		}
@@ -84,8 +91,8 @@ func (browserTestAuthorizer) Validate(context.Context, GrantSubject) int { retur
 
 type browserTestHistory struct{}
 
-func (browserTestHistory) History(_ context.Context, subject GrantSubject, op, id string, local bool) ([]string, int) {
-	if op != "list" {
+func (browserTestHistory) History(_ context.Context, subject GrantSubject, op, id string, local bool, view string) ([]string, int) {
+	if op != "list" || view != "video" {
 		return nil, 403
 	}
 	if subject.UserID == "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" {
@@ -104,6 +111,7 @@ func TestBrowserAccountSharedHistoryIsolation(t *testing.T) {
 		r := httptest.NewRequest(http.MethodGet, browserAccountRoot+"history?page=1&max_results=25", nil)
 		r.Header.Set("Origin", origin)
 		r.Header.Set(KeyHeader, tc.key)
+		r.Header.Set(CatalogHeader, "video")
 		r.Header.Set(browserAccountHeader, "1")
 		w := httptest.NewRecorder()
 		a.serveBrowserAccount(w, r)

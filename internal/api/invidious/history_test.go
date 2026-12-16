@@ -12,12 +12,14 @@ import (
 )
 
 type historyFake struct {
+	view   string
 	ids    []string
 	calls  int
 	status int
 }
 
-func (f *historyFake) History(_ context.Context, _ GrantSubject, op, id string, _ bool) ([]string, int) {
+func (f *historyFake) History(_ context.Context, _ GrantSubject, op, id string, _ bool, view string) ([]string, int) {
+	f.view = view
 	f.calls++
 	if f.status != 0 {
 		return nil, f.status
@@ -91,6 +93,40 @@ func TestHistoryCookieAndRoutes(t *testing.T) {
 		t.Fatal("invalid session cookie")
 	}
 	cookie := "SID=" + cookies[0].Value
+
+	for _, tc := range []struct {
+		method, path, marker, view string
+		status                     int
+	}{
+		{"POST", "/abcdefghij3?local=true", "music", "music", 204},
+		{"GET", "?page=1&max_results=200&local=true", "music", "music", 200},
+		{"DELETE", "/abcdefghij3?local=true", "music", "music", 204},
+		{"GET", "", "", "combined", 200},
+		{"GET", "", "video", "video", 200},
+		{"POST", "/abcdefghij3", "video", "video", 204},
+		{"DELETE", "/abcdefghij3", "video", "video", 204},
+		{"DELETE", "", "video", "video", 204},
+		{"GET", "?view=combined", "music", "combined", 200},
+		{"GET", "?view=music", "", "music", 200},
+		{"GET", "?view=invalid", "", "", 400},
+		{"POST", "/abcdefghij3?view=music", "", "", 400},
+		{"DELETE", "?view=video&view=combined", "", "", 400},
+		{"DELETE", "", "music,video", "", 400},
+	} {
+		r := httptest.NewRequest(tc.method, root+tc.path, nil)
+		r.Header.Set(KeyHeader, auth.key)
+		r.Header.Set("Cookie", cookie)
+		if tc.marker != "" {
+			r.Header.Set(CatalogHeader, tc.marker)
+		}
+		backend.view = ""
+		w := httptest.NewRecorder()
+		a.ServeHTTP(w, r)
+		if w.Code != tc.status || backend.view != tc.view {
+			t.Fatalf("%+v got %d %q", tc, w.Code, backend.view)
+		}
+	}
+
 	req("GET", "/api/v1/auth/subscriptions?local=true", auth.key, cookie, "", "", 200)
 	req("GET", root, "", cookie, "", "", 401)
 	req("GET", root, auth.key, cookie+"; "+cookie, "", "", 401)

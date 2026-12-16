@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 
 	bolt "go.etcd.io/bbolt"
@@ -83,6 +84,27 @@ func historyStoreContract(t *testing.T, open func() (Store, error)) {
 	run(a, other, "clear", "", true, nil, ErrUnauthorized)
 	progressStorageCheck(t, ctx, c, a, b, key, other)
 	webProgressStorageCheck(t, ctx, c, a, token, key)
+	scoped := func(view, op, id string, want ...string) {
+		t.Helper()
+		got, e := c.HistoryForView(ctx, a.ID, a.Revision, sha256.Sum256([]byte(key)), op, id, true, view)
+		if e != nil || (op == "list" && !slices.Equal(got, want)) {
+			t.Fatalf("%s %s: %v %v want %v", view, op, got, e, want)
+		}
+	}
+	scoped("music", "add", "abcdefghijk")
+	scoped("music", "add", "ABCDEFGHIJK")
+	scoped("music", "list", "", "ABCDEFGHIJK", "abcdefghijk", "df12345678B")
+	scoped("video", "list", "", "abcdefghijk")
+	scoped("combined", "list", "", "ABCDEFGHIJK", "abcdefghijk", "df12345678B")
+	run(b, other, "list", "", true, []string{}, nil)
+	if got, e := c.WebHistoryForView(ctx, token, "list", "", "music"); e != nil || !slices.Equal(got, []string{"ABCDEFGHIJK", "abcdefghijk"}) {
+		t.Fatal(got, e)
+	}
+	if _, e := c.WebHistoryForView(ctx, token, "delete", "abcdefghijk", "music"); e != nil {
+		t.Fatal(e)
+	}
+	scoped("music", "list", "", "ABCDEFGHIJK", "df12345678B")
+	assertStoredProgress(t, ctx, c, a, key, 7000)
 	if err = db.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -96,6 +118,8 @@ func historyStoreContract(t *testing.T, open func() (Store, error)) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	scoped("music", "list", "", "ABCDEFGHIJK", "df12345678B")
+	scoped("music", "delete", "ABCDEFGHIJK")
 	run(a, key, "list", "", true, []string{"abcdefghijk", "df12345678B"}, nil)
 	assertStoredProgress(t, ctx, c, a, key, 7000)
 	newKey, err := c.Rotate(ctx, token)
@@ -109,6 +133,14 @@ func historyStoreContract(t *testing.T, open func() (Store, error)) {
 	run(a, newKey, "clear", "", true, nil, nil)
 	run(a, newKey, "list", "", true, []string{}, nil)
 	assertStoredProgress(t, ctx, c, a, newKey, 0)
+	key = newKey
+	scoped("video", "add", "abcdefghijk")
+	scoped("music", "add", "abcdefghijk")
+	scoped("video", "clear", "")
+	scoped("music", "list", "", "abcdefghijk")
+	scoped("video", "list", "")
+	scoped("music", "clear", "")
+	scoped("combined", "list", "")
 }
 
 // Simulate a v8 database with an existing account and dedicated credential.

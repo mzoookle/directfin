@@ -8,7 +8,7 @@ import (
 
 type webFeedTestBackend struct{}
 
-func (webFeedTestBackend) History(context.Context, GrantSubject, string, string, bool) ([]string, int) {
+func (webFeedTestBackend) History(context.Context, GrantSubject, string, string, bool, string) ([]string, int) {
 	return nil, 0
 }
 func (webFeedTestBackend) Subscriptions(context.Context, GrantSubject, string, invidiousaccount.Subscription, bool) ([]invidiousaccount.Subscription, int) {

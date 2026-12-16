@@ -53,7 +53,7 @@ func TestWatchLaterBoltV12Migration(t *testing.T) {
 		t.Fatal("account lost", err)
 	}
 	err = db.(*boltStore).db.View(func(tx *bolt.Tx) error {
-		if string(tx.Bucket(metadataBucket).Get([]byte("version"))) != "13" || tx.Bucket(invidiousWatchLaterBucket) == nil || tx.Bucket(invidiousProgressBucket) == nil || tx.Bucket(invidiousPlaylistsBucket) == nil {
+		if string(tx.Bucket(metadataBucket).Get([]byte("version"))) != "14" || tx.Bucket(invidiousWatchLaterBucket) == nil || tx.Bucket(invidiousProgressBucket) == nil || tx.Bucket(invidiousPlaylistsBucket) == nil {
 			return ErrInvalid
 		}
 		return nil
