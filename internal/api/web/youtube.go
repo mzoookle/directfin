@@ -17,19 +17,20 @@ const youtubeRoot = "/browse/youtube/"
 // Reuse the standard browser view and template; only the result body differs.
 type youtubeView struct {
 	view
-	Videos                                                          []invidious.WebVideo
-	Watch                                                           *invidious.WebPlayable
-	SponsorBlockEnabled                                             bool
-	HistoryEnabled, HistoryPage                                     bool
-	ProgressReady                                                   bool
-	ProgressPositionMS                                              int64
+	Videos                                                              []invidious.WebVideo
+	Watch                                                               *invidious.WebPlayable
+	SponsorBlockEnabled                                                 bool
+	HistoryView                                                         string
+	HistoryEnabled, HistoryPage                                         bool
+	ProgressReady                                                       bool
+	ProgressPositionMS                                                  int64
 	WatchLaterEnabled, WatchLaterPage, WatchLaterReady, WatchLaterSaved bool
-	WatchLaterEntries                                               []invidiousaccount.Entry
-	SubscriptionsEnabled, SubscriptionsPage, LatestPage, Subscribed bool
-	Subscriptions                                                   []invidiousaccount.Subscription
-	PlaylistsEnabled, PlaylistsPage                                 bool
-	Playlists                                                       []invidiousaccount.Playlist
-	Playlist                                                        *invidiousaccount.Playlist
+	WatchLaterEntries                                                   []invidiousaccount.Entry
+	SubscriptionsEnabled, SubscriptionsPage, LatestPage, Subscribed     bool
+	Subscriptions                                                       []invidiousaccount.Subscription
+	PlaylistsEnabled, PlaylistsPage                                     bool
+	Playlists                                                           []invidiousaccount.Playlist
+	Playlist                                                            *invidiousaccount.Playlist
 }
 
 // EnableYoutube is startup-only. Do not expose this capability outside the
@@ -213,7 +214,11 @@ func (b *multiuserBrowser) serveYoutube(w http.ResponseWriter, r *http.Request, 
 			http.NotFound(w, r)
 			return
 		}
-		if q.Get("history") != "1" || q.Has("q") || q.Has("v") {
+		v.HistoryView = q.Get("history")
+		if v.HistoryView == "1" {
+			v.HistoryView = invidiousaccount.HistoryCombined
+		}
+		if !invidiousaccount.ValidHistoryView(v.HistoryView) || q.Has("q") || q.Has("v") {
 			http.Error(w, "Invalid parameters", 400)
 			return
 		}

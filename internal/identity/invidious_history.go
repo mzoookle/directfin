@@ -3,8 +3,10 @@ package identity
 import (
 	"context"
 	"crypto/subtle"
+	"directfin/internal/invidiousaccount"
 	"encoding/json"
 	"regexp"
+	"strings"
 )
 
 // The cap fits Videre's ten-page pull (200 IDs per page) including a terminal
@@ -21,6 +23,7 @@ type invidiousHistoryRequest struct {
 	digest       [32]byte
 	op, videoID  string
 	localEnabled bool
+	view         string
 	web          *subsonicAccess
 	progress     *progressRequest
 }
@@ -32,7 +35,14 @@ type invidiousHistoryStore interface {
 // History accepts only the authenticated account identity. The store validates
 // the credential, account revision and permissions again within its transaction.
 func (s *InvidiousCredentials) History(ctx context.Context, id string, revision int64, digest [32]byte, op, videoID string, localEnabled bool) ([]string, error) {
-	req := invidiousHistoryRequest{id: id, revision: revision, digest: digest, op: op, videoID: videoID, localEnabled: localEnabled}
+	return s.HistoryForView(ctx, id, revision, digest, op, videoID, localEnabled, invidiousaccount.HistoryCombined)
+}
+
+func (s *InvidiousCredentials) HistoryForView(ctx context.Context, id string, revision int64, digest [32]byte, op, videoID string, localEnabled bool, view string) ([]string, error) {
+	if !invidiousaccount.ValidHistoryView(view) {
+		return nil, ErrInvalid
+	}
+	req := invidiousHistoryRequest{view: view, id: id, revision: revision, digest: digest, op: op, videoID: videoID, localEnabled: localEnabled}
 	if !idPattern.MatchString(id) || revision < 1 || digest == ([32]byte{}) {
 		return nil, ErrUnauthorized
 	}
@@ -57,7 +67,11 @@ func (s *InvidiousCredentials) History(ctx context.Context, id string, revision 
 		return nil, err
 	}
 	defer done()
-	return store.invidiousHistory(ctx, req)
+	ids, err := store.invidiousHistory(ctx, req)
+	if op != "list" {
+		return nil, err
+	}
+	return ids, err
 }
 func (q invidiousHistoryRequest) access(u User, r invidiousRecord, mask LibraryPermissions) (bool, error) {
 	if !r.valid() || !mask.Valid() {
@@ -97,34 +111,59 @@ func decodeInvidiousHistory(raw []byte) ([]string, error) {
 	}
 	seen := make(map[string]bool, len(ids))
 	for _, id := range ids {
-		if !invidiousHistoryID.MatchString(id) || seen[id] {
+		plain, tagged := strings.CutPrefix(id, musicPrefix)
+		if !invidiousHistoryID.MatchString(plain) || (tagged && invidiousHistoryLocalID.MatchString(plain)) || seen[id] {
 			return nil, ErrInvalid
 		}
 		seen[id] = true
 	}
 	return ids, nil
 }
+
+// v14 keeps the existing newest-first array. Only remote music needs a
+// prefix. Synthetic local IDs are always music. A recording played both ways
+// has two independent slots; only the plain video slot owns resume progress.
+const musicPrefix = "m:"
+
+func historyEntry(entry string) (string, bool) {
+	id, tagged := strings.CutPrefix(entry, musicPrefix)
+	return id, tagged || invidiousHistoryLocalID.MatchString(id)
+}
+
 func (q invidiousHistoryRequest) apply(ids []string, local bool) ([]string, error) {
 	out := make([]string, 0, min(len(ids)+1, invidiousHistoryLimit))
 	switch q.op {
-	case "list":
-		for _, id := range ids {
-			if local || !invidiousHistoryLocalID.MatchString(id) {
-				out = append(out, id)
+	case "list", "clear", "delete":
+	case "add":
+		entry := q.videoID
+		if q.view == invidiousaccount.HistoryMusic && !invidiousHistoryLocalID.MatchString(entry) {
+			entry = musicPrefix + entry
+		}
+		out = append(out, entry)
+		for _, prev := range ids {
+			if len(out) == invidiousHistoryLimit {
+				break
+			}
+			if prev != entry {
+				out = append(out, prev)
 			}
 		}
-	case "clear":
-	case "add", "delete":
-		if q.op == "add" {
-			out = append(out, q.videoID)
-		}
-		for _, id := range ids {
-			if id != q.videoID && len(out) < invidiousHistoryLimit {
-				out = append(out, id)
-			}
-		}
+		return out, nil
 	default:
 		return nil, ErrInvalid
+	}
+	seen := make(map[string]bool, len(ids))
+	for _, entry := range ids {
+		id, music := historyEntry(entry)
+		matches := q.view == "" || q.view == invidiousaccount.HistoryCombined || (q.view == invidiousaccount.HistoryMusic) == music
+		if q.op == "list" {
+			if matches && !seen[id] && (local || !invidiousHistoryLocalID.MatchString(id)) {
+				out = append(out, id)
+				seen[id] = true
+			}
+		} else if !matches || (q.op == "delete" && id != q.videoID) {
+			out = append(out, entry)
+		}
 	}
 	return out, nil
 }

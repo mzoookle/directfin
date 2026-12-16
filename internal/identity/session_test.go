@@ -316,7 +316,7 @@ func TestBoltV1Migration(t *testing.T) {
 		t.Fatalf("migration lost account: %v", e)
 	}
 	e = db.(*boltStore).db.View(func(tx *bolt.Tx) error {
-		if string(tx.Bucket(metadataBucket).Get([]byte("version"))) != "13" ||
+		if string(tx.Bucket(metadataBucket).Get([]byte("version"))) != "14" ||
 			tx.Bucket(sessionsBucket) == nil ||
 			tx.Bucket(invidiousBucket) == nil ||
 			tx.Bucket(invidiousHistoryBucket) == nil ||

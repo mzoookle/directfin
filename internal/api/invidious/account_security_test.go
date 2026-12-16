@@ -28,7 +28,7 @@ type blockingHistory struct {
 	release chan struct{}
 }
 
-func (b *blockingHistory) History(ctx context.Context, _ GrantSubject, _, _ string, _ bool) ([]string, int) {
+func (b *blockingHistory) History(ctx context.Context, _ GrantSubject, _, _ string, _ bool, _ string) ([]string, int) {
 	b.entered <- struct{}{}
 	select {
 	case <-b.release:

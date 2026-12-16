@@ -9,13 +9,13 @@ import (
 )
 
 // YoutubeHistory uses the current browser cookie, never a client-supplied user ID.
-func (h *Handler) YoutubeHistory(r *http.Request, op, id string) ([]string, error) {
+func (h *Handler) YoutubeHistory(r *http.Request, op, id, view string) ([]string, error) {
 	if h.invidious == nil {
 		return nil, identity.ErrInvalid
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	return h.invidious.WebHistory(ctx, h.readCookie(r, sessionCookie), op, id)
+	return h.invidious.WebHistoryForView(ctx, h.readCookie(r, sessionCookie), op, id, view)
 }
 
 // Reuse the existing exact-origin and double-submit CSRF checks for mutations.

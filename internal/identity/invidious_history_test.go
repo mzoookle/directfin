@@ -59,3 +59,41 @@ func TestInvidiousHistoryBoundsAndPermissions(t *testing.T) {
 		t.Fatal(ids, err)
 	}
 }
+
+func TestHistoryLegacyAndTaggedBounds(t *testing.T) {
+	ids, err := decodeInvidiousHistory([]byte(`["abcdefghijk","df12345678B","m:abcdefghijk"]`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		view  string
+		local bool
+		want  string
+	}{
+		{"music", true, "df12345678B,abcdefghijk"},
+		{"music", false, "abcdefghijk"},
+		{"combined", true, "abcdefghijk,df12345678B"},
+		{"video", true, "abcdefghijk"},
+	} {
+		got, e := (invidiousHistoryRequest{op: "list", view: tc.view}).apply(ids, tc.local)
+		if e != nil || strings.Join(got, ",") != tc.want {
+			t.Fatal(tc, got, e)
+		}
+	}
+	for _, bad := range []string{`["m:df12345678B"]`, `["m:abcdefghijk","m:abcdefghijk"]`, `["m:m:abcdefghijk"]`, `["m:"]`} {
+		if _, err := decodeInvidiousHistory([]byte(bad)); err == nil {
+			t.Fatal("accepted", bad)
+		}
+	}
+	rows := make([]string, invidiousHistoryLimit)
+	for i := range rows {
+		rows[i] = fmt.Sprintf("m:%011d", i)
+	}
+	raw, err := json.Marshal(rows)
+	if err != nil || len(raw) > invidiousHistoryBytes {
+		t.Fatal("tagged history overflow")
+	}
+	if _, err := decodeInvidiousHistory(raw); err != nil {
+		t.Fatal(err)
+	}
+}

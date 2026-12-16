@@ -55,23 +55,29 @@ func (b *multiuserBrowser) serveYoutubeHistory(w http.ResponseWriter, r *http.Re
 		b.serveYoutubeProgress(w, r, op, id)
 		return
 	}
-	if len(r.PostForm) != 3 || (op != "add" && op != "delete") {
+	view := invidiousaccount.HistoryCombined
+	fields := 3
+	if op == "delete" && len(r.PostForm["view"]) == 1 {
+		view = r.PostForm.Get("view")
+		fields++
+	}
+	if !invidiousaccount.ValidHistoryView(view) || len(r.PostForm) != fields || (op != "add" && op != "delete") {
 		http.Error(w, "Invalid parameters", 400)
 		return
 	}
-	if _, err := b.auth.YoutubeHistory(r, op, id); err != nil {
+	if _, err := b.auth.YoutubeHistory(r, op, id, view); err != nil {
 		youtubeHistoryError(w, err)
 		return
 	}
 	if op == "delete" {
-		http.Redirect(w, r, youtubeRoot+"?history=1", http.StatusSeeOther)
+		http.Redirect(w, r, youtubeRoot+"?history="+view, http.StatusSeeOther)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
 func (b *multiuserBrowser) loadYoutubeHistory(w http.ResponseWriter, r *http.Request, v *youtubeView, p int) bool {
-	ids, err := b.auth.YoutubeHistory(r, "list", "")
+	ids, err := b.auth.YoutubeHistory(r, "list", "", v.HistoryView)
 	if err != nil {
 		youtubeHistoryError(w, err)
 		return false
@@ -85,7 +91,7 @@ func (b *multiuserBrowser) loadYoutubeHistory(w http.ResponseWriter, r *http.Req
 		return false
 	}
 	link := func(n int) string {
-		return youtubeRoot + "?" + url.Values{"history": {"1"}, "page": {strconv.Itoa(n)}}.Encode()
+		return youtubeRoot + "?" + url.Values{"history": {v.HistoryView}, "page": {strconv.Itoa(n)}}.Encode()
 	}
 	if p > 1 {
 		v.Prev = link(p - 1)
